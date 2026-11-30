@@ -13,8 +13,7 @@ import {
 import { findSystemBuildRecipe, findWheelBuildLineItem } from '../_lib/system-build.js';
 import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: hub-choice orders name the rim color in the report
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
-import { perSpokeNotices } from '../_lib/per-spoke.js'; // PER-SPOKE
-import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
+import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
@@ -508,11 +507,10 @@ async function handleOrderCreate(orderData) {
                     const notice = extraBuildNotice(orderData, wheelBuildLineItem);
                     if (notice) { buildReport.attention = [notice]; buildReport.errors = [...(buildReport.errors || []), notice]; }
                 }
-                { // PER-SPOKE: a per-spoke variant (Length "Each") on a spoke line whose quantity is not the wheel's spoke count: note WARNINGS, email top, subject ACTION REQUIRED. Lengths and stock are not affected.
-                    try {
-                        const wrong = perSpokeNotices(orderData, buildRecipe).map((n) => `${n}.`);
-                        if (wrong.length) { buildReport.attention = [...(buildReport.attention || []), ...wrong]; buildReport.errors = [...(buildReport.errors || []), ...wrong]; }
-                    } catch (error) { console.error('PER-SPOKE: quantity check skipped:', error); }
+                { // PER-SPOKE-LINE-NOTICE: a per-spoke variant (Length "Each") on spoke lines whose quantity is not the wheel's spoke count (too LOW = under-charge, too HIGH = over-charge): note WARNINGS,
+                  // email top, subject ACTION REQUIRED. Lengths and stock are not affected; orders without Each lines get nothing; the function never throws (an unreadable order gives one neutral line).
+                    const wrong = perSpokeLineNotice(orderData, buildRecipe).map((n) => `${n}.`);
+                    if (wrong.length) { buildReport.attention = [...(buildReport.attention || []), ...wrong]; buildReport.errors = [...(buildReport.errors || []), ...wrong]; }
                 }
                 console.log("✅ Initial Build Report:", JSON.stringify(buildReport, null, 2));
 

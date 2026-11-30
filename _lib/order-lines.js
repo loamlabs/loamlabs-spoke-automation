@@ -1,6 +1,8 @@
 // EMAIL-LINES: two extra lines in the key inputs of the builder email and the order note: "Freehub body: SRAM XD" (rear wheel) and "Rule: <preconfigured rule name>".
 // Printed only when the value exists, so every order without them is byte-identical to before. Pure functions, no network.
 import { cartNippleOf } from './nipple-build.js'; // NIPPLES-ROW
+import { variantPartsOf, isPerSpokeLine, wheelsOfLine } from './per-spoke.js'; // PER-SPOKE-LINE-NOTICE
+import { propValue, spokeCountOf } from './system-build.js'; // PER-SPOKE-LINE-NOTICE
 
 // The bodies in the store (XD, XD-R, HG, HG-R, MS) by name. Anything else is printed as the store has it.
 const FREEHUB_NAMES = { XD: 'SRAM XD', 'XD-R': 'SRAM XD-R', HG: 'Shimano HG', 'HG-R': 'Shimano HG-R', MS: 'Shimano MicroSpline' };
@@ -74,4 +76,64 @@ export function addAttentionNotice(html, texts) {
 // A wheel that could not be calculated (CALC FAILED) still does NOT flag the subject: that is the earlier, tested decision (tests/not-deducted-flag.test.js); its red box in the email and the note say so.
 export function reportNeedsAction(report, stockFlag) {
   return !!(stockFlag || (report && Array.isArray(report.attention) && report.attention.length));
+}
+
+// PER-SPOKE-LINE-NOTICE: builder spoke products now sell "Each" variants (Length "Each"): the spoke cart line holds quantity = the wheel's spoke count (a merged Front/Rear line = front + rear).
+// A quantity that is too LOW is an under-charge (the customer paid for fewer spokes than the build needs); a quantity that is too HIGH is an over-charge. This returns the sentences that go into the
+// note's WARNINGS, the red box at the top of the builder email and ACTION REQUIRED in the subject (same mechanism as extraBuildNotice). Pure, no network, reads only data already in the order.
+//  - Only lines whose variant is "Each" are ever judged. Old flat "-" lines, older per-colour length lines and every non-spoke line are never touched; an order without Each lines returns [].
+//  - Lines are added up per spoke product and per wheel(s) they name, and only the lines of THIS build (same _BuildID as the wheel build line the report covers; a line of another build is not ours
+//    to judge, extraBuildNotice already says the order has a second build). A line with no _BuildID counts for this build.
+//  - Never throws: an order whose lines cannot be read gives one neutral sentence and the rest of the report still runs.
+const POS = ['front', 'rear'];
+const money = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+export function perSpokeLineNotice(orderData, buildRecipe) {
+  try {
+    const items = Array.isArray(orderData && orderData.line_items) ? orderData.line_items : [];
+    const lines = items.filter((li) => li && typeof li === 'object' && isPerSpokeLine(li));
+    if (!lines.length) return [];
+    const comps = (buildRecipe && buildRecipe.components) || {};
+    const buildLine = items.find((li) => li && propValue(li, '_is_custom_wheel_build') === 'true' && propValue(li, '_build') != null);
+    const buildId = buildLine ? propValue(buildLine, '_BuildID') : undefined;
+    const orderNo = orderData && (orderData.order_number || orderData.name);
+    const tag = orderNo ? ` (order #${String(orderNo).replace(/^#/, '')})` : '';
+    const lc = (s) => String(s == null ? '' : s).trim().toLowerCase();
+    const groups = new Map();
+    for (const li of lines) {
+      const id = propValue(li, '_BuildID');
+      if (buildId != null && id != null && String(id) !== String(buildId)) continue; // another build's line
+      const title = lc(li.title || li.name);
+      const users = POS.filter((p) => comps[p + 'Spokes'] && lc(comps[p + 'Spokes'].title) === title);
+      if (!users.length) continue; // not a spoke line of this build's recipe: not ours to judge
+      const named = wheelsOfLine(li);
+      const wheels = named.length ? named.filter((p) => users.includes(p)) : users;
+      if (!wheels.length) continue;
+      const key = `${title}|${wheels.join('+')}`;
+      if (!groups.has(key)) groups.set(key, { title: String(li.title || li.name || '').trim(), wheels, lines: [] });
+      groups.get(key).lines.push(li);
+    }
+    const out = [];
+    for (const g of groups.values()) {
+      const counts = g.wheels.map((p) => spokeCountOf(buildRecipe, p));
+      if (counts.some((n) => !n)) continue; // the recipe has no spoke count for a wheel of this group: nothing to compare against
+      const expected = counts.reduce((a, b) => a + b, 0);
+      const have = g.lines.reduce((s, li) => s + (Math.floor(Number(li.quantity)) || 0), 0);
+      if (have === expected) continue;
+      const priced = g.lines.filter((li) => Number.isFinite(Number(li.price)) && Number(li.price) > 0 && (Number(li.quantity) || 0) > 0);
+      const unit = priced.length ? priced.reduce((s, li) => s + Number(li.price) * Number(li.quantity), 0) / priced.reduce((s, li) => s + Number(li.quantity), 0) : null;
+      const diff = Math.abs(expected - have);
+      const colours = [...new Set(g.lines.map((li) => variantPartsOf(li)[0] || 'unknown'))].join(', ');
+      const where = g.wheels.length === 2 ? 'front and rear wheels' : `${g.wheels[0]} wheel`;
+      const need = g.wheels.length === 2 ? `${counts[0]} front + ${counts[1]} rear = ${plural(expected, 'spoke')}` : `${counts[0]} ${g.wheels[0]} spokes`;
+      const base = `${g.title} (${colours}), ${where}: the build needs ${need} but the per-spoke line${g.lines.length === 1 ? '' : 's'} ${g.lines.length === 1 ? 'has quantity' : 'add up to'} ${have}`;
+      const sum = unit != null ? ` (${diff} x ${money(unit)} before any discount)` : '';
+      if (have < expected) out.push(`SPOKE LINE QUANTITY TOO LOW${tag}: ${base}, so ${plural(diff, 'spoke')} ${diff === 1 ? 'is' : 'are'} missing${unit != null ? ` and the order is under-charged by about ${money(diff * unit)}${sum}` : ''}. Ask the customer for the difference or cancel before building`);
+      else out.push(`SPOKE LINE QUANTITY TOO HIGH${tag}: ${base}, so ${plural(diff, 'spoke')} ${diff === 1 ? 'is' : 'are'} charged that the build does not use${unit != null ? ` and the order is over-charged by about ${money(diff * unit)}${sum}` : ''}. Check the order and refund the difference if it is a mistake`);
+    }
+    return out;
+  } catch (error) {
+    console.error('PER-SPOKE-LINE-NOTICE: could not read the spoke lines:', error);
+    return ["Per-spoke line check: this order's spoke lines could not be read, so the spoke line quantities were not checked. Check them by hand"];
+  }
 }
