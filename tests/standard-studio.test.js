@@ -156,7 +156,8 @@ test('images: the radial wheel is drawn radial (every spoke straight out); the i
     assert.equal(m[5].toLowerCase(), '#7b3fb9');
   }
   assert.ok(svg.includes('stop-color="#c3c8cf"'), 'silver hub');
-  assert.equal(/opacity|rgba\(/i.test(svg), false);
+  assert.equal(/opacity|rgba\(/i.test(svg.replace(/<g data-nipples="\d+">[\s\S]*?<\/g>/, '')), false); // NIPPLE-PICTURE: only the pale outline of a very dark nipple has a stroke-opacity; no spoke is faded
+  assert.match(svg, /<g data-nipples="24">/, 'the nipples of a one-color wheel are drawn too');
 });
 
 test('images: a wheel with no usable geometry in standardStudio.wheels still gets its color tables, and says why there is no image', async () => {

@@ -89,7 +89,7 @@ test('one color on every nipple of a wheel, and painted spokes without nipple pa
     const o = order(n), x = await additions(o);
     assert.equal(x.wheels.every((w) => w.nipples === null), true, n);
     assert.equal(/nipple|pull/i.test(x.noteText + text(x.html)), false, `${n}: no nipple wording`);
-    assert.equal(x.images.some((i) => i.svg.includes('data-nipples')), false, `${n}: no nipples drawn`);
+    assert.equal(x.images.every((i) => i.svg.includes('data-nipples')), x.wheels.every((w) => !!w.nipplePicture), `${n}: NIPPLE-PICTURE: a one-color wheel draws its nipples in the cart nipple color (picture only, the text says nothing about nipples)`);
     assert.deepEqual(x.warnings, [], n);
   }
 });
@@ -231,7 +231,7 @@ test('pictures: every picture of a wheel with mixed nipples draws its nipples (a
   }
   const m2 = await additions(order(MASTER2));
   assert.match(m2.images.find((i) => i.cid === 'front-all-spokes').svg, /data-nipples="32"/);
-  assert.equal(m2.images.find((i) => i.cid === 'rear-all-spokes').svg.includes('data-nipples'), false, 'the rear has one nipple color: its picture is as before');
+  { const rear = m2.images.find((i) => i.cid === 'rear-all-spokes').svg; assert.match(rear, /data-nipples="32"/, 'NIPPLE-PICTURE: the rear has one nipple color: all 32 nipples are drawn in it (Brass Black)'); assert.equal(count(/<g data-nipples="\d+">([\s\S]*?)<\/g>/.exec(rear)[1], /fill="#c3c8cf"/g), 0, 'no Silver nipple on the rear'); }
 });
 
 test('pictures: nipples only on pictures 140 px or wider, as in the theme', async () => {
@@ -280,7 +280,7 @@ async function hashesFor(name, kind) {
   if (kind === 'standard') {
     const x = await buildStandardAdditions({ recipe: recipeOf(o), orderData: o, componentData: metafieldsOf(o), renderPng: png });
     const c = buildCustomerEmail({ wheels: x.wheels, images: x.images, orderData: o });
-    return { images: x.images.map((i) => `${i.cid}:${sha(i.svg)}`), html: sha(x.html), note: sha(x.noteText), customer: sha(c.html), warnings: sha(JSON.stringify(x.warnings)) };
+    return { images: x.images.map((i) => `${i.cid}:${sha(i.svg.replace(/<g data-nipples="\d+">[\s\S]*?<\/g>/, ''))}`), html: sha(x.html), note: sha(x.noteText), customer: sha(c.html), warnings: sha(JSON.stringify(x.warnings)) };
   }
   return null;
 }
@@ -317,6 +317,6 @@ test('"Nipples to pull" says how many cart-line-color nipples to put back (inter
   const r = recipeOf(order(MASTER2)); delete r.components.frontNipples;
   assert.equal(nippleInfoFor(r, 'front', { drive: { n: 16 }, rotor: { n: 16 } }, null).nipples.putBack, null, 'no cart nipple line, no put-back claim');
   const none = await additions(order(ONE));
-  assert.equal(/Put \d+|pull/i.test(none.noteText + text(none.html)), false, 'a single color per wheel (even a non-default one): no nipple text, no nipple drawing');
-  assert.equal(none.images.some((i) => i.svg.includes('data-nipples')), false);
+  assert.equal(/Put \d+|pull/i.test(none.noteText + text(none.html)), false, 'a single color per wheel (even a non-default one): no nipple text');
+  assert.equal(none.images.every((i) => i.svg.includes('data-nipples')), true, 'NIPPLE-PICTURE: but the pictures draw the chosen nipple color');
 });

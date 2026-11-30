@@ -78,6 +78,7 @@ export function cartNippleOf(recipe, pos) {
 
 /**
  * The nipple colors of one wheel: { nipples, warnings }. nipples is null unless the wheel has MIXED nipples (2 or more colors); a wheel with one nipple color or none says nothing new.
+ * picture (NIPPLE-PICTURE) is { drive: [hex], rotor: [hex] } for a wheel that is NOT mixed but has a known nipple color (the cart nipple line's color, or a uniform saved map), else null; only the email pictures read it.
  * Warnings (internal only) cross-check the fee line like the spoke fee: mixed nipples want exactly one nipple fee line for the wheel, one color wants none.
  * @param {object} recipe  the parsed _build
  * @param {string} pos     'front' | 'rear'
@@ -90,7 +91,7 @@ export function nippleInfoFor(recipe, pos, cfg, orderData, opts = {}) {
   const value = recipe?.standardStudio?.studio;
   const saved = value && typeof value === 'object' && value.nipples && typeof value.nipples === 'object' ? value.nipples[pos] : null;
   const cart = cartNippleOf(recipe, pos);
-  let nipples = null;
+  let nipples = null, picture = null; // picture: the nipple hex per spoke of a wheel that is NOT mixed (one color), drawn in the email pictures; null = nothing known to draw
   if (saved && typeof saved === 'object') {
     const cartColor = cart && cart.color;
     const side = {}, base = {};
@@ -118,7 +119,15 @@ export function nippleInfoFor(recipe, pos, cfg, orderData, opts = {}) {
         feeLines: 0, expectedFee: true
       };
       if (cartColor && !counts.all.some((c) => c.color === cartColor)) warnings.push(`${cap(pos)} wheel: the cart nipple line is ${cartColor} but no nipple on the wheel is ${cartColor}.`);
+    } else if (counts.all.length === 1) { // the saved map is one color all round: draw that color
+      picture = { drive: side.drive.map((c) => nippleHexOf(recipe, c)), rotor: side.rotor.map((c) => nippleHexOf(recipe, c)) };
     }
+  }
+  // NIPPLE-PICTURE: a wheel with one nipple color (the usual case: no per-spoke nipple edits, studio null) is drawn with that color on every spoke = the cart nipple line's color (what the
+  // customer picked at Step 3). Picture only: wheel.nipples, the pull text, the fee warnings and the order sheet do not read this. No nipple component / no known color: nothing drawn, as before.
+  if (!nipples && !picture && cart && cart.color && cfg && cfg.drive && cfg.rotor) {
+    const hex = nippleHexOf(recipe, cart.color);
+    picture = { drive: Array.from({ length: cfg.drive.n }, () => hex), rotor: Array.from({ length: cfg.rotor.n }, () => hex) };
   }
   if (orderData && !opts.deferFee) {
     const fee = nippleFeeLinesOf(orderData, pos);
@@ -130,7 +139,7 @@ export function nippleInfoFor(recipe, pos, cfg, orderData, opts = {}) {
       warnings.push(`${cap(pos)} wheel: the order has a "${NIPPLE_FEE.name}" line but the nipples are one color.`);
     }
   }
-  return { nipples, warnings };
+  return { nipples, picture, warnings };
 }
 
 /* ------------------------------------------------------------------ wording (shared by the internal email, the order note and the customer email) */
