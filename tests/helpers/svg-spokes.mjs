@@ -22,6 +22,7 @@ export function spokeGroups(svg) {
 
 // the SVG with every side's spokes put in a canonical order (sorted by their own text): equal for two drawings that differ only in the paint order
 export function orderIgnored(svg) {
+  svg = svg.replace(/<g data-weave="(?:drive|rotor)">[\s\S]*?<\/g>/g, ''); // crossing rule: the last-cross patches of an interlaced side are a group of their own and are not part of the comparison
   return svg.replace(/(<g data-side="(?:drive|rotor)">)([\s\S]*?)(<\/g>)/g, (all, open, body, close) => {
     const pairs = [...body.matchAll(/<line [^>]*\/><line [^>]*\/>/g)].map((m) => m[0]);
     if (pairs.join('') !== body) throw new Error('unexpected content inside a spoke group');

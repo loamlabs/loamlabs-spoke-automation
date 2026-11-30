@@ -74,7 +74,7 @@ test('every drawn Standard image (solid, custom, front, rear) uses autoValvePhas
 test('a Standard wheel is drawn with the flag, a System wheel never: the lacing of the SVGs equals geometry() with exactly that setting', async () => {
   const [rear] = wheelsOfSample('std-berd-rear-24h-2cross-custom');
   const all = (await renderWheelImages({ ...rear, rimRing: null }, png, 600)).images[0];
-  const draw = (cfg) => wheelSvg({ config: rear.config, geom: geometry(cfg)[rear.position], colorsHex: { drive: rear.colors.drive.map((c) => rear.hexOf(c)), rotor: rear.colors.rotor.map((c) => rear.hexOf(c)) }, hubHex: rear.hubColorHex, pov: all.pov, sides: all.sides, size: 600 });
+  const draw = (cfg) => wheelSvg({ config: rear.config, geom: geometry(cfg)[rear.position], colorsHex: { drive: rear.colors.drive.map((c) => rear.hexOf(c)), rotor: rear.colors.rotor.map((c) => rear.hexOf(c)) }, hubHex: rear.hubColorHex, pov: all.pov, sides: all.sides, size: 600, position: rear.position, interlace: rear.standard === true });
   assert.equal(all.svg, draw({ autoValvePhase: true, wheels: { rear: rear.config } }), 'Standard image = flag on');
   assert.notEqual(all.svg, draw({ wheels: { rear: rear.config } }), 'and it differs from the old drawing');
   let n = 0;
@@ -83,7 +83,7 @@ test('a Standard wheel is drawn with the flag, a System wheel never: the lacing 
     for (const w of systemWheels(recipe, null, order)) {
       const plainG = geometry({ wheels: { [w.position]: w.config } })[w.position];
       for (const img of (await renderWheelImages({ ...w, rimRing: null }, png, 600)).images) {
-        const want = wheelSvg({ config: w.config, geom: plainG, colorsHex: { drive: [], rotor: [] }, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600 });
+        const want = wheelSvg({ config: w.config, geom: plainG, colorsHex: { drive: [], rotor: [] }, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600, position: w.position }); // crossing rule: same paint order as the pipeline
         assert.equal(lacing(img.svg), lacing(want), `${sample} ${w.position} ${img.cid}: System lacing is the flag-less one`);
         n++;
       }

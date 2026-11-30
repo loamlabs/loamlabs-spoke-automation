@@ -20,7 +20,7 @@
   // The spokes of the big wheel as drawn right now: per side, per spoke k: hub / rim angle (as seen in this view), hub radius / rim radius, color.
   function grab(cfgW, pov, sidesShown) {
     var svg = document.querySelector('.lls-root .lls-wheel-wrap svg.lls-spokes');
-    var box = +svg.getAttribute('width'), c = box / 2, lines = [].slice.call(svg.querySelectorAll('line')), idx = 0, out = {};
+    var box = +svg.getAttribute('width'), c = box / 2, lines = [].slice.call(svg.querySelectorAll('g.lls-sideg line')), idx = 0, out = {};
     // The Studio sizes the wheel from the window: a tiny or hidden window gives a zero or NEGATIVE box and every coordinate comes out mirrored through the
     // centre. Refuse to record anything in that case (use a window at least 900 x 700).
     if (!(box >= 200)) throw new Error('viewport too small for the Studio: wheel box is ' + box + ' px (window ' + window.innerWidth + ' x ' + window.innerHeight + '); enlarge the window to at least 900 x 700');

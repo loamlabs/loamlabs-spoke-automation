@@ -159,7 +159,7 @@ test('spokes, rim, valve and hub are unchanged: the SVG without the arrow equals
         const stripped = img.svg.replace(/<g data-roll="(cw|ccw)">.*?<\/g>/, '');
         const before = old.wheelSvg({ config: w.config, geom, colorsHex, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600 });
         assert.equal(orderIgnored(stripped), orderIgnored(before), `${name} ${img.cid}`); // the spoke paint order changed in round 5 (spoke-order.test.js); the set of spokes and everything else is as in 692c311
-        assert.equal(wheelSvg({ config: w.config, geom, colorsHex, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600, arrow: false }), stripped);
+        assert.equal(wheelSvg({ config: w.config, geom, colorsHex, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600, arrow: false, position: w.position, interlace: w.standard === true }), stripped); // crossing rule: the pipeline passes the position and the Standard flag
         n++;
       }
     }

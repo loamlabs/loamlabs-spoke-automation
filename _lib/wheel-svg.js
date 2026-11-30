@@ -82,6 +82,47 @@ function rollArrow(box, ro, ccw) {
     `<polygon points="${head}" fill="${ARROW_COLOR}"/></g>`;
 }
 
+// CROSSING RULE (Jerry, Nov 29 2026, from his real wheels; the same code as the Studio's weavePlan in assets/spoke-studio.js).
+// KEY SPOKE of a side: seen from that side's OWN face, valve at 6 o'clock, the spoke nearest the valve on its right; KEY GROUP = the spokes with its sweep. HIGH tension side:
+// front = rotor, rear = drive. INTERLACED wheels (Standard, 2 or more crosses): high side key group BELOW on every earlier cross and ON TOP at the last cross (the outermost ring of
+// crossings, nearest the rim); low side key group ABOVE on every earlier cross and BELOW at the last cross. NOT interlaced (every System wheel, and a 1-cross wheel): one level at every
+// cross: high side key group BELOW, low side key group ABOVE. Seen from the OTHER face (the far side of an all-spokes picture) every over/under is reversed.
+// The whole side is painted at the level of its earlier crosses; on an interlaced wheel a short patch of the spoke that must be on top is painted over each last-cross crossing.
+// Without o.position wheelSvg keeps the old rule (FINAL_CROSS_TOP: one group on top at every cross).
+const CROSS_RING_TOL = 0.002; // crossings whose distance from the centre differs by less than this fraction of the rim radius are one ring (one 'cross')
+function segCross(a, b) {
+  const d = (a.x2 - a.x1) * (b.y2 - b.y1) - (a.y2 - a.y1) * (b.x2 - b.x1); if (Math.abs(d) < 1e-9) return null;
+  const t = ((b.x1 - a.x1) * (b.y2 - b.y1) - (b.y1 - a.y1) * (b.x2 - b.x1)) / d, u = ((b.x1 - a.x1) * (a.y2 - a.y1) - (b.y1 - a.y1) * (a.x2 - a.x1)) / d;
+  if (t <= 0.001 || t >= 0.999 || u <= 0.001 || u >= 0.999) return null;
+  return { x: a.x1 + t * (a.x2 - a.x1), y: a.y1 + t * (a.y2 - a.y1) };
+}
+/** list = the drawn spokes of one side [{ x1, y1, x2, y2, s }] in hub hole order; stored = geometry()[wheel][side]; returns { order, patches, rings, interlaced } or null */
+export function weavePlan(list, stored, side, pos, pov, interlace, c, rimR) {
+  if (!stored || stored.length !== list.length) return null;
+  let best = -1, bestA = -1;
+  stored.forEach((p, k) => { const a = side === 'rotor' ? Number(p.rim) : (360 - Number(p.rim)) % 360; if (a < 180 - 1e-6 && a > bestA) { bestA = a; best = k; } }); // the side's own face
+  if (best < 0) return null;
+  const keyS = stored[best].sweep, high = side === (pos === 'front' ? 'rotor' : 'drive'), far = side !== pov;
+  const xs = [];
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    if (list[i].s === list[j].s) continue;
+    const pt = segCross(list[i], list[j]); if (pt) xs.push({ i, j, x: pt.x, y: pt.y, r: Math.hypot(pt.x - c, pt.y - c), ring: 0 });
+  }
+  xs.sort((a, b) => b.r - a.r);
+  let rings = 0, lastR = null;
+  xs.forEach((q) => { if (lastR === null || lastR - q.r > CROSS_RING_TOL * rimR) rings++; q.ring = rings - 1; lastR = q.r; });
+  const inter = interlace === true && rings >= 2; // a 1-cross wheel has no weave
+  const baseKeyTop = (!high) !== far; // the level of the earlier crosses (and of every cross when there is no interlacing)
+  const keyIdx = [], otherIdx = [];
+  list.forEach((q, k) => { (q.s === keyS ? keyIdx : otherIdx).push(k); });
+  const order = baseKeyTop ? otherIdx.concat(keyIdx) : keyIdx.concat(otherIdx), patches = [];
+  if (inter) xs.forEach((q) => {
+    if (q.ring !== 0) return;
+    const keyOne = list[q.i].s === keyS ? q.i : q.j, otherOne = keyOne === q.i ? q.j : q.i;
+    patches.push({ k: baseKeyTop ? otherOne : keyOne, o: baseKeyTop ? keyOne : otherOne, x: q.x, y: q.y }); // the last cross is the reverse of the base level
+  });
+  return { order, patches, rings, interlaced: inter, keyIndex: best };
+}
 export function wheelSvg(o) {
   const box = o.size || 600, pov = o.pov === 'rotor' ? 'rotor' : 'drive';
   const wh = o.config, g = o.geom;
@@ -105,17 +146,21 @@ export function wheelSvg(o) {
   sides.forEach((side) => {
     const rh = wh[side].pcd / 2 * scale;
     let lines = '';
-    const topS = FINAL_CROSS_TOP === 'leading' ? 1 : -1; // geometry sweep of the group that is drawn on top
-    const list = (g[side] || []).map((p, k) => ({ p, k }));
-    const ordered = list.filter(({ p }) => p.sweep !== topS).concat(list.filter(({ p }) => p.sweep === topS)); // stable: spoke-number order inside a group
-    ordered.forEach(({ p, k }) => {
+    // the drawn spokes of this side in hub hole order (k)
+    const drawn = (g[side] || []).map((p, k) => {
       // Studio mirror fix (Jerry, real order #1479): the stored angles are unchanged; the DRIVE face draws them reflected (360 - a), the ROTOR face as stored, exactly as the
       // Studio does (assets/spoke-studio.js wheelHtml), so the near-side key spoke next to the valve is RIGHT of the stem on every face of every wheel.
       const a1 = (pov === 'drive' ? (360 - p.hub) % 360 : p.hub) * Math.PI / 180;
       const a2 = (pov === 'drive' ? (360 - p.rim) % 360 : p.rim) * Math.PI / 180;
       const x1 = c + rh * Math.sin(a1), y1 = c - rh * Math.cos(a1);
       const [x2, y2] = L ? L.end(a2 * 180 / Math.PI) : [c + rimR * Math.sin(a2), c - rimR * Math.cos(a2)];
-      const hex = (o.colorsHex && o.colorsHex[side] && o.colorsHex[side][k]) || '#8a9099';
+      return { k, s: p.sweep, x1, y1, x2, y2, hex: (o.colorsHex && o.colorsHex[side] && o.colorsHex[side][k]) || '#8a9099' };
+    });
+    // paint order: the crossing rule (o.position given) or, without it, the old fixed rule (FINAL_CROSS_TOP)
+    const plan = ['front', 'rear'].includes(o.position) ? weavePlan(drawn, g[side], side, o.position, pov, o.interlace === true, c, rimR) : null;
+    const topS = FINAL_CROSS_TOP === 'leading' ? 1 : -1; // geometry sweep of the group that is drawn on top (fallback rule)
+    const ordered = plan ? plan.order.map((k) => drawn[k]) : drawn.filter((d) => d.s !== topS).concat(drawn.filter((d) => d.s === topS)); // stable: spoke-number order inside a group
+    ordered.forEach(({ k, x1, y1, x2, y2, hex }) => {
       const pos = ` x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"`;
       const nh = nipHex && nipHex[side] ? nipHex[side][k] : null;
       if (nh) { const ul = Math.hypot(x2 - x1, y2 - y1) || 1; nips.push({ side, k, x: x2, y: y2, ux: (x2 - x1) / ul, uy: (y2 - y1) / ul, hex: nh }); }
@@ -123,6 +168,16 @@ export function wheelSvg(o) {
         `<line${pos} stroke="${esc(hex)}" stroke-width="${f(th)}"/>`;
     });
     spokes += `<g data-side="${side}">${lines}</g>`;
+    // the last-cross patches of an interlaced side: a short piece of the spoke that must be on top, drawn over its crossing (in a group of its own, so the spoke groups read as before)
+    if (plan && plan.patches.length) {
+      spokes += `<g data-weave="${side}">` + plan.patches.map((pt) => {
+        const q = drawn[pt.k], other = drawn[pt.o], dx = q.x2 - q.x1, dy = q.y2 - q.y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+        const ox = other.x2 - other.x1, oy = other.y2 - other.y1, ol = Math.hypot(ox, oy) || 1, sinT = Math.abs(ux * oy / ol - uy * ox / ol);
+        const h = Math.min(0.2 * len, halo / (2 * Math.max(sinT, 0.2)) + 1.5);
+        const pos = ` x1="${f(pt.x - ux * h)}" y1="${f(pt.y - uy * h)}" x2="${f(pt.x + ux * h)}" y2="${f(pt.y + uy * h)}"`;
+        return `<line${pos} data-wv="1" stroke="${EDGE_COLOR}" stroke-width="${f(halo)}"/><line${pos} data-wv="1" stroke="${esc(q.hex)}" stroke-width="${f(th)}"/>`;
+      }).join('') + '</g>';
+    }
   });
   // valve stem (CSS: 3px top radius, 1px dark border, horizontal gray gradient)
   // with a photo ring (round 14) it is a Presta-like valve: a flat-topped stem of VALVE_THICKNESS x VALVE_HEIGHT with a wider, flat nut at its foot on the rim's
