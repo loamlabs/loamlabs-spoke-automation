@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { runWebhook, createMock, loadSample } from './helpers/webhook-harness.mjs';
 import { preconfiguredOrder, preconfiguredMock, preconfiguredBuild } from './helpers/preconfigured-order.mjs';
 import { findStandardStudioRecipe, standardWheels } from '../_lib/standard-build.js';
-import { perSpokeNotices, isPerSpokeLine, isFlatLine } from '../_lib/per-spoke.js';
+import { isPerSpokeLine, isFlatLine } from '../_lib/per-spoke.js';
+import { perSpokeLineNotice as perSpokeNotices } from '../_lib/order-lines.js';
 
 const INDEX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'api', 'index.js');
 const NOMATCH = /cart spoke lines do not match/;
@@ -68,7 +69,7 @@ test('notice: a per-spoke line with quantity 1 names the order, product, colour,
   const o = studio((o, [f, r]) => { setLine(f, 'Silver / Each', 1); setLine(r, 'Black / Each', 32); o.order_number = 91234; });
   const n = perSpokeNotices(o, recipeOf(o));
   assert.equal(n.length, 1);
-  for (const part of ['wrong quantity', '#91234', 'Sapim D-Light J-Bend', 'Silver', 'front wheel', 'quantity 1', 'expected 32']) assert.ok(n[0].includes(part), `${part}: ${n[0]}`);
+  for (const part of ['SPOKE LINE QUANTITY TOO LOW', '#91234', 'Sapim D-Light J-Bend', 'Silver', 'front wheel', 'needs 32 front spokes', 'has quantity 1', '31 spokes are missing']) assert.ok(n[0].includes(part), `${part}: ${n[0]}`);
 });
 
 test('notice: both wheels wrong, a merged line with the wrong total, per-colour lines that add up, flat lines, odd input', () => {
@@ -77,7 +78,7 @@ test('notice: both wheels wrong, a merged line with the wrong total, per-colour 
   const merged = studio((o, [f, r]) => { setLine(f, 'Black / Each', 32); mergeWheel(f); o.line_items = o.line_items.filter((l) => l !== r); });
   const nm = perSpokeNotices(merged, recipeOf(merged));
   assert.equal(nm.length, 1);
-  assert.ok(nm[0].includes('quantity 32') && nm[0].includes('expected 64') && /front and rear/.test(nm[0]));
+  assert.ok(nm[0].includes('TOO LOW') && nm[0].includes('has quantity 32') && nm[0].includes('= 64 spokes') && /front and rear/.test(nm[0]));
   const split = studio((o, [f, r]) => { setLine(f, 'Silver / Each', 20); const extra = JSON.parse(JSON.stringify(f)); setLine(extra, 'Black / Each', 12); o.line_items.push(extra); setLine(r, 'Black / Each', 32); });
   assert.deepEqual(perSpokeNotices(split, recipeOf(split)), [], 'two colour lines of one wheel add up to the wheel count');
   const flat = studio((o, [f, r]) => { setLine(f, 'Silver / -', 1); setLine(r, 'Black / -', 1); });
@@ -117,16 +118,16 @@ test('whole webhook: old flat lines, correct per-spoke lines and wrong per-spoke
   }
   for (const r of [old, good, goodMerged]) {
     assert.equal(r.emails[0].subject, 'Spoke Calculation Complete for Order #90301');
-    assert.equal(/wrong quantity/.test(r.note), false);
+    assert.equal(/SPOKE LINE QUANTITY/.test(r.note), false);
   }
 });
 
 test('whole webhook: a per-spoke variant with quantity 1 gives ACTION REQUIRED in the subject, the email top and the note warnings (order, product, colour, expected count)', async () => {
   const r = await runOrder(webhookOrder('Black / Each', 1, 1));
   assert.equal(r.emails[0].subject, 'ACTION REQUIRED: Spoke Calculation Complete for Order #90301');
-  assert.ok(r.emails[0].html.includes('Check this order by hand') && r.emails[0].html.includes('wrong quantity'));
-  for (const part of ['wrong quantity', '#90301', SPOKE, 'Black', 'quantity 1', 'expected 24']) assert.ok(r.note.includes(part), `${part} in the note`);
-  assert.equal(r.note.split('wrong quantity').length - 1, 2, 'one notice per wheel');
+  assert.ok(r.emails[0].html.includes('Check this order by hand') && r.emails[0].html.includes('SPOKE LINE QUANTITY TOO LOW'));
+  for (const part of ['SPOKE LINE QUANTITY TOO LOW', '#90301', SPOKE, 'Black', 'needs 24 front spokes', 'has quantity 1', 'under-charged by about $23.00']) assert.ok(r.note.includes(part), `${part} in the note`);
+  assert.equal(r.note.split('SPOKE LINE QUANTITY TOO LOW').length - 1, 2, 'one notice per wheel');
 });
 
 test('whole webhook: the cancel path still restocks exactly the deducted lengths for a per-spoke order', async () => {
