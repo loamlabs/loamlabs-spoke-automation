@@ -30,7 +30,7 @@ async function allImages() {
   for (const [kind, names] of [['system', SYSTEM_SAMPLES], ['standard', STD_SAMPLES]]) {
     for (const name of names) {
       for (const w of wheelsOf(kind, name)) {
-        const r = await renderWheelImages({ ...w, rimRing: null }, png, 600);
+        const r = await renderWheelImages({ ...w, rimRing: null, nipples: null, nipplePicture: null, fauxNipples: false }, png, 600); // NIPPLE-PICTURE: compared with older commits that have no nipples (see roll-arrow.test.js); the nipple pictures are tested in nipple-picture.test.js
         assert.equal(r.errors.length, 0, `${name} ${w.position}: ${r.errors}`);
         out.push({ kind, name, w, geom: geomOf(w), images: r.images });
       }

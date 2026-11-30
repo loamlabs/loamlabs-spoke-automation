@@ -29,7 +29,9 @@ export async function renderSheetImage(o) {
   const geom = geometry(r.autoValvePhase === true ? { autoValvePhase: true, wheels: { [w.position]: r.config } } : { wheels: { [w.position]: r.config } })[w.position];
   let ring = null;
   if (r.rimRing !== null) { try { ring = await loadRing(r.rimRing || 'wao', w.position); } catch (e) { ring = null; } } // a ring problem never costs the picture: plain rim
-  const draw = (rg) => wheelSvg({ config: r.config, geom, colorsHex: r.colorsHex, hubHex: r.hubColorHex, pov: spec.pov, sides: spec.sides, size: width, ring: rg, valveColor: r.valveColor || undefined, valveLight: r.valveLight == null ? undefined : r.valveLight, nipples: r.nipplesHex || undefined, position: w.position, interlace: r.autoValvePhase === true });
+  // SYSTEM FAUX NIPPLES: a System wheel (redraw.autoValvePhase is exactly false; Standard wheels carry true) has no nipple in its data, and the sheet says nothing about one; the picture draws
+  // one per spoke in that spoke's own color (colorsHex, same index), the same as the System email pictures. Nothing is stored for it.
+  const draw = (rg) => wheelSvg({ config: r.config, geom, colorsHex: r.colorsHex, hubHex: r.hubColorHex, pov: spec.pov, sides: spec.sides, size: width, ring: rg, valveColor: r.valveColor || undefined, valveLight: r.valveLight == null ? undefined : r.valveLight, nipples: r.nipplesHex || (r.autoValvePhase === false ? r.colorsHex : undefined), position: w.position, interlace: r.autoValvePhase === true });
   let png;
   try { png = await renderPng(draw(ring), { width }); } catch (e) { if (!ring) throw e; png = await renderPng(draw(null), { width }); }
   if (!png || !png.length) throw new Error('the renderer returned no bytes');

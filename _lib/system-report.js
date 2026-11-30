@@ -77,8 +77,11 @@ export async function renderWheelImages(wheel, renderPng, width) {
   if (wheel.valveColorUnknown) console.log(`I9-SYSTEM: ${unknownValveColorText(wheel.valveColorText)} (${wheel.label} wheel), the default dark valve is drawn`);
   for (const spec of imageSpecsFor(wheel.position, !wheel.isMultiColor, wheel.sideLabels || null)) {
     try {
-      // NIPPLE-REPORT: a Standard wheel with mixed nipple colors also gets its nipples drawn (wheel.nipples.hex, one color per spoke); every other wheel passes undefined = as before
-      const draw = (r) => wheelSvg({ config: wheel.config, geom, colorsHex, hubHex: wheel.hubColorHex, pov: spec.pov, sides: spec.sides, size: width, ring: r, valveColor: wheel.valveColor, valveLight: wheel.valveLight, nipples: wheel.nipples ? wheel.nipples.hex : undefined, position: wheel.position, interlace: wheel.standard === true });
+      // NIPPLE-REPORT: a Standard wheel with mixed nipple colors gets its nipples drawn (wheel.nipples.hex, one color per spoke). NIPPLE-PICTURE: every other Standard wheel gets them in its one color
+      // (wheel.nipplePicture: the cart nipple line's color, or a uniform saved map); a Standard wheel without nipple data (older orders) passes undefined = as before.
+      // SYSTEM FAUX NIPPLES (Jerry, Nov 30): an Industry Nine System wheel (not Standard) has no nipples installed (its spoke is one piece, a little thicker at the rim), so no nipple exists in the
+      // build and nothing is ever said about one; the PICTURE only draws one at each spoke's rim end in that spoke's own color (colorsHex, same index k), like the System Studio's fauxNipples.
+      const draw = (r) => wheelSvg({ config: wheel.config, geom, colorsHex, hubHex: wheel.hubColorHex, pov: spec.pov, sides: spec.sides, size: width, ring: r, valveColor: wheel.valveColor, valveLight: wheel.valveLight, nipples: wheel.nipples ? wheel.nipples.hex : (wheel.nipplePicture || (wheel.standard !== true && wheel.fauxNipples !== false ? colorsHex : undefined)), position: wheel.position, interlace: wheel.standard === true });
       let svg = draw(ring), png;
       try { png = await renderPng(svg, { width }); } catch (e) {
         if (!ring) throw e;

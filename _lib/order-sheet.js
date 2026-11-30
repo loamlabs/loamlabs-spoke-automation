@@ -67,7 +67,7 @@ function drawingPart(w, numbering) {
     config: JSON.parse(JSON.stringify(config)), colors: { drive: [...w.colors.drive], rotor: [...w.colors.rotor] },
     colorsHex: { drive: w.colors.drive.map((c) => (w.hexOf || hexFor)(c)), rotor: w.colors.rotor.map((c) => (w.hexOf || hexFor)(c)) },
     hubColor: str(w.hubColor, 60), hubColorHex: w.hubColorHex || null, valveColor: w.valveColor || null, valveLight: w.valveLight === undefined ? null : w.valveLight,
-    rimRing: w.rimRing === undefined ? null : w.rimRing, nipplesHex: w.nipples && w.nipples.hex ? JSON.parse(JSON.stringify(w.nipples.hex)) : null,
+    rimRing: w.rimRing === undefined ? null : w.rimRing, nipplesHex: w.nipples && w.nipples.hex ? JSON.parse(JSON.stringify(w.nipples.hex)) : (w.nipplePicture ? JSON.parse(JSON.stringify(w.nipplePicture)) : null), // one-color wheel: the cart color, picture only
     autoValvePhase: w.standard === true
   };
   out.images = imageSpecsFor(w.position, !w.isMultiColor, w.sideLabels || null).map((spec) => ({

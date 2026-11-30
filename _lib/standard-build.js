@@ -274,7 +274,8 @@ export function standardWheels(recipe, componentData, orderData) {
       colors, counts, isMultiColor, warnings,
       feeLines: 0, cartCounts: cartCounts || {}, expectedFee, berdType, // feeLines (fee units covering the wheel) is set by applyFeeChecks
       paintColors: paintColors || [], blank,
-      nipples: nip.nipples // NIPPLE-REPORT: null unless the wheel has mixed nipples
+      nipples: nip.nipples, // NIPPLE-REPORT: null unless the wheel has mixed nipples
+      nipplePicture: nip.picture // NIPPLE-PICTURE: { drive: [hex], rotor: [hex] } of a one-color wheel (the chosen nipple color on every spoke), null when unknown; read ONLY by the email pictures
     };
   });
   if (orderData) applyFeeChecks(wheels, slots, orderData);
