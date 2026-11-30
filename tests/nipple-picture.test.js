@@ -5,7 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runWebhook, loadSample, createMock, loadMockShopify } from './helpers/webhook-harness.mjs';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { buildOrderSheet } from '../_lib/order-sheet.js';
+import { renderSheetImage } from '../_lib/order-sheet-image.js';
+import { runCalculationEngine } from '../api/index.js';
 import { findStandardStudioRecipe, standardWheels } from '../_lib/standard-build.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
 import { buildCustomerEmail, renderWheelImages } from '../_lib/system-report.js';
@@ -136,6 +140,40 @@ test('System (Industry Nine) wheels have no nipple choice in the build, so their
     assert.equal(w.nipples === undefined && w.nipplePicture === undefined, true);
     for (const img of (await renderWheelImages({ ...w, rimRing: null }, png, 600)).images) assert.equal(img.svg.includes('data-nipples'), false);
   }
+});
+
+// ORDER SHEET: the sheet's own picture (redraw data -> renderSheetImage) draws the same one-color nipples; nothing else on the sheet moves
+const sheetOf = (o) => {
+  const componentData = metafieldsOf(o), recipe = recipeOf(o);
+  return buildOrderSheet({ env: { SPOKE_NUMBERING_TRUDI: 'off' }, orderData: o, componentData, buildReport: runCalculationEngine(recipe, componentData), calculatedAt: '2026-11-30T00:00:00.000Z' });
+};
+const sheetSvg = async (w, view = 'all') => { let svg = ''; await renderSheetImage({ wheel: w, view, width: 600, renderPng: async (s) => { svg = s; return Buffer.from('PNG'); } }); return svg; };
+
+test('order sheet picture: a one-color wheel draws its nipples in the cart color; only redraw.nipplesHex differs from the old sheet, mixed and no-component wheels are as before', async () => {
+  const o = setNipples(order(ONE_COLOR), 'Red', 'Red');
+  const s = sheetOf(o);
+  for (const w of s.wheels) {
+    assert.deepEqual([...new Set([...w.redraw.nipplesHex.drive, ...w.redraw.nipplesHex.rotor])], [hex('Red')], `${w.position} redraw data`);
+    const l = layer(await sheetSvg(w));
+    assert.ok(l, `${w.position}: nipples drawn on the sheet picture`);
+    assert.deepEqual([...new Set(fills(l.body))], [hex('Red')]);
+  }
+  // the same sheet with the new field removed equals the sheet of the old behaviour (nipplesHex null): nothing else moved
+  const old = clone(s); for (const w of old.wheels) w.redraw.nipplesHex = null;
+  const keys = (x) => JSON.stringify(x, (k, v) => (k === 'nipplesHex' ? undefined : v));
+  assert.equal(keys(old), keys(s));
+  // mixed (#1479 shape): the per-spoke map, as before
+  const m = sheetOf(order('std-nip-master2-front4-silver')).wheels[0];
+  assert.equal(layer(await sheetSvg(m)).n, m.redraw.nipplesHex.drive.length + m.redraw.nipplesHex.rotor.length);
+  assert.equal(m.redraw.nipplesHex.drive.concat(m.redraw.nipplesHex.rotor).filter((c) => c.toLowerCase() === hex('Silver')).length, 4);
+  // no nipple component: no nipples on the sheet picture, as before
+  const none = sheetOf(withRecipe(order(ONE_COLOR), (r) => { delete r.components.frontNipples; delete r.components.rearNipples; }));
+  for (const w of none.wheels) { assert.equal(w.redraw.nipplesHex, null); assert.equal(layer(await sheetSvg(w)), null); }
+});
+
+test('order sheet picture: System (Industry Nine) sheets are unchanged (no nipple colour, redraw.nipplesHex null)', async () => {
+  const s = buildOrderSheet({ orderData: JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'order-1466.json'), 'utf8')), calculatedAt: '2026-11-30T00:00:00.000Z' });
+  for (const w of s.wheels) { assert.equal(w.redraw.nipplesHex, null); assert.equal(layer(await sheetSvg(w)), null); }
 });
 
 test('whole webhook, both emails: a one-color red Standard build gets red nipples in the builder email AND the customer email pictures, and nothing else changes', async () => {
