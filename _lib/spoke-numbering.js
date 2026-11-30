@@ -3,11 +3,12 @@
 // To change the rule edit NUMBERING (and, if the shape of the rule changes, the function below), raise NUMBERING.version, and the sheet header prints the new version.
 //
 // The rule (Jerry, Nov 12 2026; NOT confirmed on a real wheel yet, so it is printed as "numbering version 1, provisional"):
-//   * valve stem at the bottom (6 o'clock). Each side is numbered as seen from that side's own face, going clockwise, starting with the first spoke to the LEFT of the valve
-//     (clockwise from the valve; that is the first spoke after the valve in the Studio's own "vrank" order for the drive-side view).
-//   * the high-tension side takes the EVEN numbers (2, 4, 6 ...): spoke 2 is the first spoke left of the valve. High-tension side on a 1:1 wheel: front = rotor side, rear = drive side.
-//   * the low-tension side takes the ODD numbers (1, 3, 5 ...): flip the wheel (valve still at the bottom), spoke 1 is the first spoke left of the valve.
-//   * "Left of the valve" for the low-tension side is counter-clockwise in the high-tension side's view, because the flipped wheel is the mirror image.
+//   * valve stem at the bottom (6 o'clock). Each side is numbered as seen from that side's own face, going counter-clockwise, starting with the first spoke to the RIGHT of the valve
+//     (Studio mirror fix, Nov 2026, confirmed by Jerry on his real order #1479: the words used to say LEFT / clockwise, which was the old, mirrored picture; the NUMBERS and the saved data
+//     did not change. The code below still works on the stored geometry angles, which count clockwise from the valve: that is the Studio's own "vrank" order).
+//   * the high-tension side takes the EVEN numbers (2, 4, 6 ...): spoke 2 is the first spoke right of the valve. High-tension side on a 1:1 wheel: front = rotor side, rear = drive side.
+//   * the low-tension side takes the ODD numbers (1, 3, 5 ...): flip the wheel (valve still at the bottom), spoke 1 is the first spoke right of the valve.
+//   * "Right of the valve" for the low-tension side is clockwise in the high-tension side's view, because the flipped wheel is the mirror image.
 // A wheel with unequal sides (2:1 hubs such as Solix 24h) has no odd/even split. NOT specified by the rule above: until Jerry decides, each side is numbered 1, 2, 3 ... on its
 // own with the same direction and starting point, and the text says which side ("Drive 3"). (NUMBERING.unequalSides)
 //
@@ -24,17 +25,18 @@ export const NUMBERING = {
   first: { high: 2, low: 1 },
   step: 2,
   unequalSides: 'per-side',                         // 2:1 wheels: 1, 2, 3 ... per side (NOT confirmed)
-  rule: 'High-tension side: even numbers 2, 4, 6 ... (front = rotor side, rear = drive side). Low-tension side: odd numbers 1, 3, 5 ... Each side is counted clockwise as seen from that side, valve stem at the bottom; spoke 2 (high) and spoke 1 (low) are the first spoke to the left of the valve.'
+  rule: 'High-tension side: even numbers 2, 4, 6 ... (front = rotor side, rear = drive side). Low-tension side: odd numbers 1, 3, 5 ... Each side is counted counter-clockwise as seen from that side, valve stem at the bottom; spoke 2 (high) and spoke 1 (low) are the first spoke to the right of the valve.'
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // JERRY'S CONVENTION (Nov 13 2026), BEHIND THE FLAG SPOKE_NUMBERING_JERRY=on (default OFF: nothing below runs and every sheet, email and saved copy stays as it is).
-//   Valve stem at the bottom. HIGH-tension side (1:1 wheels: front = rotor side, rear = drive side): spoke 2 is the first spoke to the LEFT of the valve, then every other spoke
-//   by even numbers going clockwise (as seen from that side); the low-tension spokes are skipped. Flip the wheel over, valve still at the bottom: on the LOW-tension side spoke 1 is
-//   the first spoke to the left of the valve, then 3, 5 ... counter-clockwise (as seen from that flipped side), so the numbers keep running in one direction around the rim.
-// In one picture: look at the wheel from the HIGH-tension face, valve at 6 o'clock, and read clockwise: the low-tension spoke just before the valve (counter-clockwise of it) is 1, the
+//   Valve stem at the bottom. HIGH-tension side (1:1 wheels: front = rotor side, rear = drive side): spoke 2 is the first spoke to the RIGHT of the valve, then every other spoke
+//   by even numbers going counter-clockwise (as seen from that side); the low-tension spokes are skipped. Flip the wheel over, valve still at the bottom: on the LOW-tension side spoke 1 is
+//   the first spoke to the right of the valve, then 3, 5 ... clockwise (as seen from that flipped side), so the numbers keep running in one direction around the rim.
+// (Studio mirror fix, Nov 2026: left / right and clockwise / counter-clockwise swapped in these words to match the real wheel; the numbers did not change.)
+// In one picture: look at the wheel from the HIGH-tension face, valve at 6 o'clock, and read counter-clockwise: the low-tension spoke just before the valve (clockwise of it) is 1, the
 // high-tension spoke just after the valve is 2, then 3, 4, 5 ... alternate sides all the way round. The high-tension numbers are the same spokes as in version 1; only the low-tension
-// side is numbered differently (version 1 counts it away from the valve, clockwise as seen from its own face).
+// side is numbered differently (version 1 counts it away from the valve, counter-clockwise as seen from its own face).
 // Wheels with unequal sides (2:1 hubs): Jerry's convention only describes 1:1 wheels, so the 2:1 numbering is NOT changed by the flag (per side, as in version 1).
 export const NUMBERING_FLAG = 'SPOKE_NUMBERING_JERRY';
 export const NUMBERING_JERRY = {
@@ -48,7 +50,7 @@ export const NUMBERING_JERRY = {
   first: { high: 2, low: 1 },
   step: 2,
   unequalSides: 'per-side',
-  rule: "Valve stem at the bottom. High-tension side (front: rotor side, rear: drive side): spoke 2 is the first spoke to the left of the valve, then 4, 6, 8 ... clockwise as seen from that side (low-tension spokes skipped). Flip the wheel over, valve still at the bottom: on the low-tension side spoke 1 is the first spoke to the left of the valve, then 3, 5, 7 ... counter-clockwise as seen from that side, so the numbers keep running in one direction around the rim (seen from the high-tension side: 1 just before the valve, 2 just after it, then 3, 4, 5 ... clockwise). Wheels with unequal sides (2:1): each side 1, 2, 3 ... as in version 1."
+  rule: "Valve stem at the bottom. High-tension side (front: rotor side, rear: drive side): spoke 2 is the first spoke to the right of the valve, then 4, 6, 8 ... counter-clockwise as seen from that side (low-tension spokes skipped). Flip the wheel over, valve still at the bottom: on the low-tension side spoke 1 is the first spoke to the right of the valve, then 3, 5, 7 ... clockwise as seen from that side, so the numbers keep running in one direction around the rim (seen from the high-tension side, reading counter-clockwise: 1 just before the valve, 2 just after it, then 3, 4, 5 ...). Wheels with unequal sides (2:1): each side 1, 2, 3 ... as in version 1."
 };
 /** true when the environment switches Jerry's convention on (only the exact word "on", any case); default OFF. */
 export const jerryNumberingOn = (env = process.env) => String(env && env[NUMBERING_FLAG] != null ? env[NUMBERING_FLAG] : '').trim().toLowerCase() === 'on';
@@ -58,7 +60,8 @@ export const numberingFor = (env = process.env) => (jerryNumberingOn(env) ? NUMB
 const SIDES = ['drive', 'rotor'];
 const norm = (a) => (((a % 360) + 360) % 360);
 
-/** Jerry's convention for ONE spoke of a wheel with equal sides. Angles are the rim hole as seen from the HIGH-tension face (clockwise from 12 o'clock, valve at 180). */
+/** Jerry's convention for ONE spoke of a wheel with equal sides. Angles are the rim hole as seen from the HIGH-tension face (clockwise from 12 o'clock, valve at 180), in the STORED geometry frame:
+ *  the pictures now draw each face reflected from this frame (Studio mirror fix), the numbers are computed exactly as before. */
 function jerryNumber(position, side, k, geom) {
   const empty = { number: null, text: null, high: null };
   const N = NUMBERING_JERRY, highSide = N.highSide[position];

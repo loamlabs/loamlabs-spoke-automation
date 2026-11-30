@@ -53,7 +53,7 @@ test('settings: version 2, provisional, the rule is written in the settings obje
   assert.equal(NUMBERING.version, 1); assert.equal(NUMBERING.label, 'numbering version 1, provisional');
   assert.equal(NUMBERING_JERRY.version, 2); assert.equal(NUMBERING_JERRY.status, 'provisional'); assert.equal(NUMBERING_JERRY.label, 'numbering v2, provisional'); assert.equal(NUMBERING.label, 'numbering version 1, provisional', 'version 1 label unchanged (shown when the flag is off)');
   assert.deepEqual(NUMBERING_JERRY.highSide, { front: 'rotor', rear: 'drive' }); assert.deepEqual(NUMBERING_JERRY.first, { high: 2, low: 1 });
-  assert.match(NUMBERING_JERRY.rule, /spoke 2 is the first spoke to the left of the valve/); assert.match(NUMBERING_JERRY.rule, /counter-clockwise/);
+  assert.match(NUMBERING_JERRY.rule, /spoke 2 is the first spoke to the right of the valve/); assert.match(NUMBERING_JERRY.rule, /counter-clockwise/); assert.doesNotMatch(NUMBERING_JERRY.rule, /left of the valve/); // Studio mirror fix: the words say what the real wheel shows
 });
 
 test('golden: order #1466 numbered in Jerry\'s convention (front 28h, rear 32h) equals the table derived by physically flipping the wheel', () => {

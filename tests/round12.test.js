@@ -131,7 +131,7 @@ test('analytic: every spoke end lies on the ring\'s inner ellipse (plus the tuck
         const svg = await drawWith(w, key, pov);
         for (const { side, pairs } of spokeGroups(svg)) {
           assert.equal(pairs.length, g[side].length, `${key} ${pos} ${holes}h ${side} spokes drawn`);
-          const wanted = g[side].map((p) => (pov === 'drive' ? p.rim : (360 - p.rim) % 360)).sort((a, b) => a - b);
+          const wanted = g[side].map((p) => (pov === 'drive' ? (360 - p.rim) % 360 : p.rim)).sort((a, b) => a - b); // Studio mirror fix: the drive face draws the reflected angle, the rotor face the stored one
           const got = [];
           for (const p of pairs) {
             const dx = p.x2 - ex, dy = p.y2 - ey, d = Math.hypot(dx, dy), q = [ex + dx / d * (d - tuck), ey + dy / d * (d - tuck)]; // the end point without the tuck

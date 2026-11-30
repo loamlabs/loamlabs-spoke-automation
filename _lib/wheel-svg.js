@@ -24,7 +24,7 @@
 //
 // Spoke paint order inside ONE side (the Studio's FINAL_CROSS_TOP, assets/spoke-studio.js ART.spokeLayer): the spokes of one group are drawn first and the
 // other group on top, so at the outermost crossing of a side every spoke of the top group crosses over every spoke of the other, whatever the colors.
-// Leading = geometry sweep +1 (the rim hole is clockwise of the hub hole in the drive-side view, even spoke numbers), trailing = sweep -1 (odd numbers);
+// Leading = geometry sweep +1 (the rim hole is clockwise of the hub hole by the stored angles, even spoke numbers), trailing = sweep -1 (odd numbers);
 // trailing is on top (the Studio's shipped value). The order depends on nothing else, and it is the same in a rotor-side (mirrored) view. Inside a group the
 // spokes keep their spoke-number order. The far side of an all-spokes image is still drawn first, so it stays behind the near side.
 //
@@ -109,8 +109,10 @@ export function wheelSvg(o) {
     const list = (g[side] || []).map((p, k) => ({ p, k }));
     const ordered = list.filter(({ p }) => p.sweep !== topS).concat(list.filter(({ p }) => p.sweep === topS)); // stable: spoke-number order inside a group
     ordered.forEach(({ p, k }) => {
-      const a1 = (pov === 'drive' ? p.hub : (360 - p.hub) % 360) * Math.PI / 180;
-      const a2 = (pov === 'drive' ? p.rim : (360 - p.rim) % 360) * Math.PI / 180;
+      // Studio mirror fix (Jerry, real order #1479): the stored angles are unchanged; the DRIVE face draws them reflected (360 - a), the ROTOR face as stored, exactly as the
+      // Studio does (assets/spoke-studio.js wheelHtml), so the near-side key spoke next to the valve is RIGHT of the stem on every face of every wheel.
+      const a1 = (pov === 'drive' ? (360 - p.hub) % 360 : p.hub) * Math.PI / 180;
+      const a2 = (pov === 'drive' ? (360 - p.rim) % 360 : p.rim) * Math.PI / 180;
       const x1 = c + rh * Math.sin(a1), y1 = c - rh * Math.cos(a1);
       const [x2, y2] = L ? L.end(a2 * 180 / Math.PI) : [c + rimR * Math.sin(a2), c - rimR * Math.cos(a2)];
       const hex = (o.colorsHex && o.colorsHex[side] && o.colorsHex[side][k]) || '#8a9099';

@@ -1,10 +1,10 @@
 {
-  "_comment": "sha256 of the report pieces of the 7 existing Standard samples, taken from the BASELINE code (main 85ef9b9) by scripts/compare-nipples.mjs --write-baseline; the images are the SVG text per picture (renderer = svg text)",
+  "_comment": "sha256 of the report pieces of the 7 existing Standard samples, taken from the BASELINE code (main 85ef9b9) by scripts/compare-nipples.mjs --write-baseline; the images are the SVG text per picture (renderer = svg text) STUDIO MIRROR FIX (Nov 2026): the image hashes were taken again after every drawn picture was mirrored left to right (every image proven to be the pure reflection of the old one, 82 images); html, note, customer and warnings hashes are still the ones from main 85ef9b9.",
   "standard": {
     "std-steel-wheelset-solid": {
       "images": [
-        "front-all-spokes:5c68b50f0a369e7e765fb548e1414936f67ce4774e8fe947bbc1cdf8afb5b7f3",
-        "rear-all-spokes:a5165e704e71ceb37e814920ccc6241ff90b81653e331c23eed7dc545bbf5ca7"
+        "front-all-spokes:839c6d4867538ebea04b310e488e9cd96bee202fd8089ef0394124b3b7eedf07",
+        "rear-all-spokes:8ec0734735015272e0c522af39aa5abc749c0aa30b548949ae47fa1c88a0aa72"
       ],
       "html": "1c60d652949c39b72ede2a1f013fe3c58e853dda659478e1de9915adab22c2bb",
       "note": "e864fd3620719d5c893ca639ab3fc0c69e98aa1f2095d78681739969d589ced8",
@@ -13,9 +13,9 @@
     },
     "std-berd-rear-custom-two-painted": {
       "images": [
-        "rear-all-spokes:d57de7beb8e5e1e0a7d5c3470cfb0b6cb9aaf1e62f739a616a8621e08a9a7979",
-        "rear-drive-only:6f8c7f9db8d07dcfacb581f2415c17970fedece0649229a333b0a8559489dd7c",
-        "rear-rotor-only:a1a3f95f36d6c9fc39196f888e27f1f018b8804c3821e412e970b2eef4deb929"
+        "rear-all-spokes:ddfa186a310763e2a0119b3d2ecea9d0b3fb12ea8a08efc8d12a1a66c0e9149c",
+        "rear-drive-only:f4752543f568f9eae136b30a22eacccff721cf4184b374f768ab0e669b96d65c",
+        "rear-rotor-only:e9d863583333c9b0bf1ccf82c01aa58c1b680aa1fc862ac2aa4b58d7fcd33866"
       ],
       "html": "dee301e1a7832b78db4f226e88e8b23c0de29b720c20edd53e915995ad5829fe",
       "note": "1c78ae8dd70444063645d6e2c0937037722fa06f50049dfdf8cb90dba6c39201",
@@ -24,7 +24,7 @@
     },
     "std-berd-front-24h-radial-solid-purple": {
       "images": [
-        "front-all-spokes:e6af1db6fdea700f867ac48013c6e3b41bbbb01e792517c75722200464ba07d1"
+        "front-all-spokes:92487809e6d5f4f9a0c69e773f5a777758764c21fa322bbd0cd0b82143113e0b"
       ],
       "html": "3f24948cd5520f6ef13c337c16212b67632288dd38478418263d6deb4355603d",
       "note": "3cba912c74f777087a1b7bf23f62b5400ac03f07dfc638a08093d688aabf2b89",
@@ -33,9 +33,9 @@
     },
     "std-berd-rear-24h-2cross-custom": {
       "images": [
-        "rear-all-spokes:66ed2805445e04ffd02fdbcdc54eb1087f718ebae1d69f6c03a79157f1f6866c",
-        "rear-drive-only:8802d548d6b0b167d3e5a5d82db1f9226c6b33d7d3023e81821eeac43942aa2b",
-        "rear-rotor-only:322160886fbc86032e260d1f5797ef4b05aa1ad4855c2a2a235940df10683cb6"
+        "rear-all-spokes:881a2652360664afedb2d6e50e40836135e0dc284780d8b31bbe555c1622a321",
+        "rear-drive-only:4994adc73baa311f1096c3cc3df34fd6adcae2a372c880f5c292803b5e6acbd9",
+        "rear-rotor-only:ba0c4a611df5c2812c65619a919b72577259b7248b6f3c4cd1bc216f47dce280"
       ],
       "html": "81503e4447396a234d0cbba14fd1ab4ebdcdfc24d8c7168e3118262081c5bfaa",
       "note": "059f773f6834f8a7cf90e90bc5d39a9ef0fea25a4f755fd773834cbb211fdb8e",
@@ -44,9 +44,9 @@
     },
     "std-steel-front-32h-3cross-two-colors": {
       "images": [
-        "front-all-spokes:c2f8bff592de375bc3833324dbd4ccf9168c37e28f4bfb43e1732d032757a704",
-        "front-rotor-only:5f70b5de103f6083fd7c940bd8120a860819bec7dfdd02a44022eaebebca7cb0",
-        "front-drive-only:ac0242bbf7757f89e3899a157e1772a990d48e998cd82f44db6d5ebebfc51678"
+        "front-all-spokes:4c491ae1ce0c9b658ef19f18611da230289b7789622fbd58258140d4f31c3f0e",
+        "front-rotor-only:4e4b3d3ff18431d718b694213c79022606f0884d676d91da82ca705c2d9e243d",
+        "front-drive-only:ce17c1e1291ba07891aac65366ef47b135da9bc473fe16b5663c01b74883bb91"
       ],
       "html": "7fcb7bb66ce2ec6ccbbbcd0f66e99f691b1062f58b25da8002f10ab8b6d4c45b",
       "note": "47e06c380238e3020f568551948dbf6f93577bfcc95676433bbb8330897365c3",
@@ -55,9 +55,9 @@
     },
     "std-steel-rear-36h-3cross-custom": {
       "images": [
-        "rear-all-spokes:45209e4af8d699f3a6b9dcc84215c367d199064a0fb69ae736b586e6ef6fff93",
-        "rear-drive-only:8ab39bea97002ed2e9ef586500294f42df75e2a461888133ba302a1a96b83c1e",
-        "rear-rotor-only:9cb2223261a840caf60841c54241165980ad08f5c39517b1fb1b54b8d07ee3fb"
+        "rear-all-spokes:b5ae5bab7d8e92ec84d98a59ce0c64a3d0b0a55c5165f163aaf0104a0a1d4c28",
+        "rear-drive-only:51a01d837288c6611cf0d5b0ba035167ea08c0e4dfb377f477c91040f1fd3b9d",
+        "rear-rotor-only:000e0487c02686e1b9b0b764b7fef7ad5b4f4dd89b4fd82b993a45fd7a18a213"
       ],
       "html": "2a05992d0d6ee522ea5c839f21b1c9044878a4914815c4448d58fd4154a261b9",
       "note": "df3fff5000db348b3e24160f38dd4bd026033a87a47ba3fd740e97617127bf2b",
@@ -66,9 +66,9 @@
     },
     "std-steel-front-28h-3cross-custom": {
       "images": [
-        "front-all-spokes:7fb12449a9e9b7ee758087e63e035003203c5fb476e8cf4028c44772fe87e6b8",
-        "front-rotor-only:5dff050592f48de3ff2020151e4e1468e9e129af5fd9f50ba16262514bad54df",
-        "front-drive-only:9d0b6d8ea6ed03c8083be9eacf536ed132bc36e7719ed5eb97d9d1ae20fbeb6b"
+        "front-all-spokes:1b699768d0e4a61d8555089bd7ae93bff9c14f20e604ebfad37f5d45e0d3e964",
+        "front-rotor-only:229873cdc6496f618e5050f86cc969209773d49ba10e68abf41768d77ec83967",
+        "front-drive-only:f47ed868c1e57e77101f94b9ec17a324bd1537704b4c5628c1427aba423a3445"
       ],
       "html": "eb80653741e2db5fc93593dd4a58e6bf3c65640ad42db1b3c96f6a022a72639d",
       "note": "fa6edd8dbede63f03bce04e6fa9460b10d7cdaab00702ed8b296d1252b0a15b2",

@@ -43,7 +43,7 @@ test('golden: the high-tension and low-tension lists of #1466 (front: rotor even
   assert.deepEqual(rl.filter((s) => !s.high).map((s) => `${s.number} ${s.color}`).slice(0, 4), ['1 Bronze', '3 Black', '5 Bronze', '7 Black']);
 });
 
-test('properties on every 1:1 wheel: numbers are 1..N once each, high side even, low side odd, spoke 1 and spoke 2 are the first spokes left of the valve', () => {
+test('properties on every 1:1 wheel: numbers are 1..N once each, high side even, low side odd, spoke 1 and spoke 2 are the first spokes right of the valve (Studio mirror fix: words only, the numbers are unchanged)', () => {
   for (const pos of ['front', 'rear']) for (const n of [12, 14, 16, 18]) for (const cross of [0, 2, 3]) {
     const cfg = { erd: 600, rimHoles: 2 * n, drive: { n, pcd: 50, cross }, rotor: { n, pcd: 50, cross } };
     const geom = geometry({ wheels: { [pos]: cfg } })[pos];

@@ -1,5 +1,6 @@
 // Reads the spokes back out of a wheel SVG (_lib/wheel-svg.js): per side group, in DRAW order, one entry per spoke (edge line + color line).
 import { execFileSync } from 'node:child_process';
+import { mirrorOld } from './mirror-swap.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,7 +35,7 @@ export async function wheelSvgAt(ref) {
   let tmp;
   try {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wheelsvg-'));
-    fs.writeFileSync(path.join(tmp, 'wheel-svg.js'), execFileSync('git', ['show', `${ref}:_lib/wheel-svg.js`], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }));
+    fs.writeFileSync(path.join(tmp, 'wheel-svg.js'), mirrorOld(execFileSync('git', ['show', `${ref}:_lib/wheel-svg.js`], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString())) // the old picture code with the Studio mirror swap (tests/helpers/mirror-swap.mjs);
     fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
   } catch (e) { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); return null; }
   const mod = await import(pathToFileURL(path.join(tmp, 'wheel-svg.js')).href);

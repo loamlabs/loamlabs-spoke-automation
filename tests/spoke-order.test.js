@@ -39,11 +39,11 @@ async function allImages() {
   return out;
 }
 
-// the geometry spoke each drawn spoke is: matched by the hub hole angle (in the mirrored rotor view the angle is 360 - hub)
+// the geometry spoke each drawn spoke is: matched by the hub hole angle (since the Studio mirror fix the DRIVE view draws 360 - hub and the rotor view the stored angle)
 function geometrySpoke(side, pov, geomSide, pair) {
   let best = null;
   geomSide.forEach((p, k) => {
-    const hub = pov === 'drive' ? p.hub : (360 - p.hub) % 360;
+    const hub = pov === 'drive' ? (360 - p.hub) % 360 : p.hub;
     const d = angDiff(hub, pair.hub);
     if (!best || d < best.d) best = { d, k, p };
   });

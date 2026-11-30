@@ -248,9 +248,9 @@ function buildGeom(W) {
     SIDES.forEach(function (side) { G[key][side].forEach(function (p) { all.push(p); }); });
     all.sort(function (a, b) { return a.rim - b.rim; });
     all.forEach(function (p, r) { p.rank = r; p.rimIndex = Math.round(p.rim * w.rimHoles / 360 - 0.5); });
-    // vrank = the same spokes counted clockwise (as seen from the drive side) starting at the valve stem, which the Studio draws at
-    // 6 o'clock (180 degrees): vrank 0 is the first spoke clockwise of the stem (the nearest one to the left of it in the default
-    // drive view). Every pattern counts by it, so the first painted spoke is the same place on every wheel.
+    // vrank = the same spokes counted clockwise by the STORED angle (the drive-side angles of geometry()) starting at the valve stem, which the Studio draws at
+    // 6 o'clock (180 degrees): vrank 0 is the first spoke past the stem by stored angle. The picture reflects the stored angles (see wheelHtml), so on the
+    // drive face vrank 0 is drawn RIGHT of the stem. Every pattern counts by it, so the first painted spoke is the same place on every wheel.
     var byValve = all.slice().sort(function (a, b) { return ((a.rim - 180 + 360) % 360) - ((b.rim - 180 + 360) % 360); });
     byValve.forEach(function (p, r) { p.vrank = r; });
   });
