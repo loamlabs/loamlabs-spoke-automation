@@ -111,7 +111,9 @@ test('the TRUDI order against version 2 on the same spokes: spoke 1 is the same 
     if (w.geom.drive.length !== w.geom.rotor.length) continue;
     const t = byKey(numbered(w, NUMBERING_TRUDI)), v2 = numbered(w, NUMBERING_JERRY), N = v2.length;
     const first = [...t.values()].find((s) => s.number === 1), firstV2 = v2.find((s) => s.number === 1);
-    if (first.side + first.k !== firstV2.side + firstV2.k) continue; // the shifted wheel (see above)
+    const pic = highFacePicture(w).map((q) => ({ ...q, d: ((q.dir - 180) % 360 + 360) % 360 })).sort((x, y) => x.d - y.d);
+    if (pic[0].side === HIGH[w.position]) continue; // the shifted wheel (a HIGH spoke is the first one left of the valve, see above): version 2 is not comparable there
+    assert.equal(first.side + first.k, firstV2.side + firstV2.k, `${w.id}: spoke 1 is the same spoke`);
     for (const s of v2) assert.equal(t.get(s.side + ':' + s.k).number, s.number === 1 ? 1 : N + 2 - s.number, `${w.id} ${s.side} k${s.k}`);
     n++;
   }
