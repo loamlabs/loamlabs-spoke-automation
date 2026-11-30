@@ -62,8 +62,9 @@ export const jerryNumberingOn = (env = process.env) => String(env && env[NUMBERI
 // RIGHT of the valve on that face is the LAST number (even: 24 on a 24h wheel, 32 on a 32h wheel). High tension side: front = rotor side, rear = drive side. One number per spoke, both sides together.
 // The numbers are a property of the wheel, not of the face you look at: the same spoke keeps its number whichever face is toward you.
 // Compared with version 1 / version 2 the low-tension numbers are the same spokes only for spoke 1; every spoke from 2 on is counted the other way round (v2 spoke 2 = TRUDI N, v2 spoke 3 = TRUDI N-1 ...).
-// Where the rule cannot hold as written: (a) a wheel whose first spoke left of the valve is a HIGH-tension spoke (the Studio's valve phase put it there, seen on a 36h Standard rear): spoke 1 is then the
-// first LOW-tension spoke clockwise from the valve, so odd = low and even = high still hold and the high spoke left of the valve is the last number; (b) wheels with unequal sides (2:1 hubs such as
+// Where the rule cannot hold as written: (a) a wheel whose first spoke left of the valve is a HIGH-tension spoke. The Studio's valve phase used to put it there on the 36h Standard wheel and on hole counts
+// 2 more than a multiple of 4; since the key spoke valve phase fix (studio-geometry.js keySpokeRight, Nov 30 2026) every 1:1 wheel has a low spoke left of the valve and this case no longer happens. It stays as a guard:
+// spoke 1 is then the first LOW-tension spoke clockwise from the valve, so odd = low and even = high still hold and the high spoke left of the valve is the last number; (b) wheels with unequal sides (2:1 hubs such as
 // Solix 24h: the valve sits between two high-tension spokes and there is no odd / even split): not decided by the rule, each side is numbered 1, 2, 3 ... as in version 1 (NUMBERING.unequalSides).
 // Switch back to version 1 without a deploy: set SPOKE_NUMBERING_TRUDI=off (SPOKE_NUMBERING_JERRY=on still selects version 2).
 export const NUMBERING_TRUDI_FLAG = 'SPOKE_NUMBERING_TRUDI';

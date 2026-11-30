@@ -1,5 +1,5 @@
 {
-  "_comment": "sha256 of the report pieces of the 7 existing Standard samples, taken from the BASELINE code (main 85ef9b9) by scripts/compare-nipples.mjs --write-baseline; the images are the SVG text per picture (renderer = svg text) STUDIO MIRROR FIX (Nov 2026): the image hashes were taken again after every drawn picture was mirrored left to right (every image proven to be the pure reflection of the old one, 82 images); html, note, customer and warnings hashes are still the ones from main 85ef9b9. CROSSING RULE (Nov 2026): image hashes taken again after the spokes of each side were painted in the crossing rule's order with last-cross patches (every image proven identical to the mirrored one except the order of the spokes inside a side and the patch groups, 82 images); html, note, customer and warnings hashes are unchanged.",
+  "_comment": "sha256 of the report pieces of the 7 existing Standard samples, taken from the BASELINE code (main 85ef9b9) by scripts/compare-nipples.mjs --write-baseline; the images are the SVG text per picture (renderer = svg text) STUDIO MIRROR FIX (Nov 2026): the image hashes were taken again after every drawn picture was mirrored left to right (every image proven to be the pure reflection of the old one, 82 images); html, note, customer and warnings hashes are still the ones from main 85ef9b9. CROSSING RULE (Nov 2026): image hashes taken again after the spokes of each side were painted in the crossing rule's order with last-cross patches (every image proven identical to the mirrored one except the order of the spokes inside a side and the patch groups, 82 images); html, note, customer and warnings hashes are unchanged. VALVE PHASE (Nov 30 2026): the images of the 36h Standard rear sample (std-steel-rear-36h-3cross-custom) were taken again after the key spoke valve phase fix (all other 79 sample images are byte-identical; html, note, customer and warnings hashes unchanged).",
   "standard": {
     "std-steel-wheelset-solid": {
       "images": [
@@ -55,9 +55,9 @@
     },
     "std-steel-rear-36h-3cross-custom": {
       "images": [
-        "rear-all-spokes:55c122dce6d3c51a6c8577390cab44aff7942fd0e3acff70cc7d721894fb44db",
-        "rear-drive-only:ce65da71e4f43ef0efcd58109e1f0f235d0001a2f7cf36d92e44fea2ade8a643",
-        "rear-rotor-only:d07b7647ebedf8d1d4bd302a348248f1e53242fa215f5e655a51ec0607663900"
+        "rear-all-spokes:0a2ef274f555cc82a0e6e4b4ed1ecc55cfe832aeb362023fac0f3baee2ce265f",
+        "rear-drive-only:74cf696e68d02761bae7528e1f08e6be8b7672b7c943a3e7e40f097fbee87e0b",
+        "rear-rotor-only:ee43cf0bc4677242b3fe0c0f82b618318ffa71f5b821de773c6e17a27137ae8e"
       ],
       "html": "2a05992d0d6ee522ea5c839f21b1c9044878a4914815c4448d58fd4154a261b9",
       "note": "df3fff5000db348b3e24160f38dd4bd026033a87a47ba3fd740e97617127bf2b",

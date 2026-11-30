@@ -127,7 +127,7 @@ test('the pipeline passes the position and the Standard flag: Standard images wi
 
 test('same rule as the Studio: with the real theme (branch studio-crossings) the paint order and the last-cross patches are the same, spoke for spoke, 24 / 28 / 32 / 36 holes, both faces', (t) => {
   const reason = themeSkipReason();
-  const prev = process.env.LOAM_THEME_REF; process.env.LOAM_THEME_REF = process.env.LOAM_CROSSINGS_THEME_REF || 'studio-crossings';
+  const prev = process.env.LOAM_THEME_REF; process.env.LOAM_THEME_REF = process.env.LOAM_CROSSINGS_THEME_REF || 'b02f252';
   let Studio = null, src = null;
   try { src = themeSource(); if (src && src.ref !== 'worktree') Studio = loadStudio(src); } catch (e) { Studio = null; } finally { if (prev === undefined) delete process.env.LOAM_THEME_REF; else process.env.LOAM_THEME_REF = prev; }
   if (reason || !Studio) { t.skip(reason || 'the theme branch studio-crossings is not available here (set LOAM_THEME_DIR and LOAM_CROSSINGS_THEME_REF)'); return; }

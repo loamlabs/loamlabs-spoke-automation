@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { mirrorOld } from './mirror-swap.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_THEME_REF = '9fdb48f'; // NIPPLE-REPORT: was dd908ad; 9fdb48f = Agent A's nipple layer (studio-nipples), same lacing geometry
+export const DEFAULT_THEME_REF = 'b02f252'; // STUDIO-VALVE-PHASE (Nov 30 2026): the theme commit with the key spoke valve phase (branch studio-valve-phase: mirror + crossings + valve phase); was 9fdb48f (Agent A's nipple layer, studio-nipples) + the mirror swap
 
 export function themeDir() {
   if (process.env.LOAM_THEME_DIR === 'skip') return null;
