@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mirrorOld } from './helpers/mirror-swap.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
@@ -144,7 +145,7 @@ test('spokes, rim, valve and hub are unchanged: the SVG without the arrow equals
   let tmp;
   try {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wheelsvg-r3-'));
-    fs.writeFileSync(path.join(tmp, 'wheel-svg.js'), execFileSync('git', ['show', '692c311:_lib/wheel-svg.js'], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }));
+    fs.writeFileSync(path.join(tmp, 'wheel-svg.js'), mirrorOld(execFileSync('git', ['show', '692c311:_lib/wheel-svg.js'], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString())); // the old picture code with the Studio mirror swap (tests/helpers/mirror-swap.mjs)
     fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
   } catch (e) { t.skip('commit 692c311 is not available in this checkout'); return; }
   try {
@@ -158,7 +159,7 @@ test('spokes, rim, valve and hub are unchanged: the SVG without the arrow equals
         const stripped = img.svg.replace(/<g data-roll="(cw|ccw)">.*?<\/g>/, '');
         const before = old.wheelSvg({ config: w.config, geom, colorsHex, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600 });
         assert.equal(orderIgnored(stripped), orderIgnored(before), `${name} ${img.cid}`); // the spoke paint order changed in round 5 (spoke-order.test.js); the set of spokes and everything else is as in 692c311
-        assert.equal(wheelSvg({ config: w.config, geom, colorsHex, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600, arrow: false }), stripped);
+        assert.equal(wheelSvg({ config: w.config, geom, colorsHex, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600, arrow: false, position: w.position, interlace: w.standard === true }), stripped); // crossing rule: the pipeline passes the position and the Standard flag
         n++;
       }
     }

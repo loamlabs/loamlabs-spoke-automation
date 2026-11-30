@@ -78,7 +78,7 @@ export async function renderWheelImages(wheel, renderPng, width) {
   for (const spec of imageSpecsFor(wheel.position, !wheel.isMultiColor, wheel.sideLabels || null)) {
     try {
       // NIPPLE-REPORT: a Standard wheel with mixed nipple colors also gets its nipples drawn (wheel.nipples.hex, one color per spoke); every other wheel passes undefined = as before
-      const draw = (r) => wheelSvg({ config: wheel.config, geom, colorsHex, hubHex: wheel.hubColorHex, pov: spec.pov, sides: spec.sides, size: width, ring: r, valveColor: wheel.valveColor, valveLight: wheel.valveLight, nipples: wheel.nipples ? wheel.nipples.hex : undefined });
+      const draw = (r) => wheelSvg({ config: wheel.config, geom, colorsHex, hubHex: wheel.hubColorHex, pov: spec.pov, sides: spec.sides, size: width, ring: r, valveColor: wheel.valveColor, valveLight: wheel.valveLight, nipples: wheel.nipples ? wheel.nipples.hex : undefined, position: wheel.position, interlace: wheel.standard === true });
       let svg = draw(ring), png;
       try { png = await renderPng(svg, { width }); } catch (e) {
         if (!ring) throw e;

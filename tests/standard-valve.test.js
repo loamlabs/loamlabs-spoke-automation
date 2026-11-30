@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { loadSample } from './helpers/webhook-harness.mjs';
 import { geometry, normalizeWheels } from '../_lib/studio-geometry.js';
 import { STANDARD_WHEELS, STANDARD_AUTO_WHEELS } from './fixtures/sandbox-wheels.js';
-import { valveDeg, bestValve, svgValveAngle, unphasedGeometry } from './helpers/valve.mjs';
+import { valveDeg, bestValve, svgValveAngle, unphasedGeometry, obeysKey } from './helpers/valve.mjs';
 import { findStandardStudioRecipe, standardWheels } from '../_lib/standard-build.js';
 import { renderWheelImages } from '../_lib/system-report.js';
 import { findSystemBuildRecipe, systemWheels } from '../_lib/system-build.js';
@@ -24,8 +24,9 @@ test('all 38 Standard wheels with autoValvePhase: the vendored geometry has the 
   assert.equal(Object.keys(STANDARD_AUTO_WHEELS).length, 38);
   for (const [name, cfg] of Object.entries(STANDARD_AUTO_WHEELS)) {
     const [pos] = Object.keys(cfg.wheels), w = normalizeWheels(cfg).W[pos], g = geometry(cfg)[pos];
-    const { min, rotation } = bestValve(pos, cfg.wheels[pos]);
-    assert.ok(Math.abs(valveDeg(g, w) - min) < 1e-6, `${name}: valve angle ${valveDeg(g, w)} is not the minimum ${min}`);
+    const { min, rotation, plainObeys, minObeying } = bestValve(pos, cfg.wheels[pos]);
+    if (plainObeys) assert.ok(Math.abs(valveDeg(g, w) - min) < 1e-6, `${name}: valve angle ${valveDeg(g, w)} is not the minimum ${min}`);
+    else { assert.ok(obeysKey(g, pos), `${name}: key spoke right of the valve`); assert.ok(valveDeg(g, w) <= minObeying + 1e-6, `${name}: valve angle ${valveDeg(g, w)} is worse than the best rotation that obeys the key spoke rule ${minObeying}`); } // studio-valve-phase: the plain winner broke the rule
     assert.ok(Number.isInteger(rotation));
   }
 });
@@ -59,11 +60,12 @@ test('every drawn Standard image (solid, custom, front, rear) uses autoValvePhas
       const { images, errors } = await renderWheelImages({ ...w, rimRing: null }, png, 600);
       assert.equal(errors.length, 0, `${name} ${w.position}: ${errors}`);
       const cfgW = { erd: w.config.erd, rimHoles: w.config.rimHoles, drive: w.config.drive, rotor: w.config.rotor };
-      const { min } = bestValve(w.position, cfgW);
+      const { min, plainObeys, minObeying } = bestValve(w.position, cfgW);
       for (const img of images) { // the all-spokes views show both sides, which is where the valve pair is measured
         if (img.sides.length < 2) continue;
         const measured = svgValveAngle(img.svg);
-        assert.ok(Math.abs(measured - min) < 0.05, `${name} ${w.position}: drawn valve angle ${measured.toFixed(2)} but the minimum is ${min.toFixed(2)}`);
+        if (plainObeys) assert.ok(Math.abs(measured - min) < 0.05, `${name} ${w.position}: drawn valve angle ${measured.toFixed(2)} but the minimum is ${min.toFixed(2)}`);
+        else assert.ok(measured <= minObeying + 0.05, `${name} ${w.position}: drawn valve angle ${measured.toFixed(2)} is worse than the best that obeys the key spoke rule ${minObeying.toFixed(2)}`); // studio-valve-phase
         checked++;
       }
     }
@@ -74,7 +76,7 @@ test('every drawn Standard image (solid, custom, front, rear) uses autoValvePhas
 test('a Standard wheel is drawn with the flag, a System wheel never: the lacing of the SVGs equals geometry() with exactly that setting', async () => {
   const [rear] = wheelsOfSample('std-berd-rear-24h-2cross-custom');
   const all = (await renderWheelImages({ ...rear, rimRing: null }, png, 600)).images[0];
-  const draw = (cfg) => wheelSvg({ config: rear.config, geom: geometry(cfg)[rear.position], colorsHex: { drive: rear.colors.drive.map((c) => rear.hexOf(c)), rotor: rear.colors.rotor.map((c) => rear.hexOf(c)) }, hubHex: rear.hubColorHex, pov: all.pov, sides: all.sides, size: 600 });
+  const draw = (cfg) => wheelSvg({ config: rear.config, geom: geometry(cfg)[rear.position], colorsHex: { drive: rear.colors.drive.map((c) => rear.hexOf(c)), rotor: rear.colors.rotor.map((c) => rear.hexOf(c)) }, hubHex: rear.hubColorHex, pov: all.pov, sides: all.sides, size: 600, position: rear.position, interlace: rear.standard === true });
   assert.equal(all.svg, draw({ autoValvePhase: true, wheels: { rear: rear.config } }), 'Standard image = flag on');
   assert.notEqual(all.svg, draw({ wheels: { rear: rear.config } }), 'and it differs from the old drawing');
   let n = 0;
@@ -83,7 +85,7 @@ test('a Standard wheel is drawn with the flag, a System wheel never: the lacing 
     for (const w of systemWheels(recipe, null, order)) {
       const plainG = geometry({ wheels: { [w.position]: w.config } })[w.position];
       for (const img of (await renderWheelImages({ ...w, rimRing: null }, png, 600)).images) {
-        const want = wheelSvg({ config: w.config, geom: plainG, colorsHex: { drive: [], rotor: [] }, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600 });
+        const want = wheelSvg({ config: w.config, geom: plainG, colorsHex: { drive: [], rotor: [] }, hubHex: w.hubColorHex, pov: img.pov, sides: img.sides, size: 600, position: w.position }); // crossing rule: same paint order as the pipeline
         assert.equal(lacing(img.svg), lacing(want), `${sample} ${w.position} ${img.cid}: System lacing is the flag-less one`);
         n++;
       }

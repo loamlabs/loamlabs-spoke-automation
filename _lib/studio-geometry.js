@@ -203,13 +203,39 @@ export function valveAngle(w, lacing) {
 }
 // The whole-hole rotation (positive = clockwise, drive-side view) with the smallest valve angle. Equal angles (the pattern repeats, radial) go to the
 // rotation nearest 0 (the default phase), then to the clockwise one, so the answer is deterministic.
-function autoValveHoles(w, lacing) {
+// KEY SPOKE RULE (Jerry, Nov 30 2026, how he builds every wheel, whatever the hole count): with the HIGH-tension side toward you and the valve stem at the bottom, the spoke RIGHT of the
+// valve is a HIGH-tension spoke (his key spoke, the first one he installs) and the spoke LEFT of the valve is a LOW-tension spoke. High tension side: front = rotor, rear = drive. The picture of
+// the high-tension face draws the rotor face with the stored angles and the drive face reflected (the mirror fix), so in stored angles: front, the spoke with the largest rim angle below 180
+// is a rotor spoke; rear, the spoke with the smallest rim angle above 180 is a drive spoke; and the spoke on the other side of the valve is a spoke of the other side. 1:1 wheels only.
+// keySpokeRight(key, lacing) is true when a lacing obeys it. The valve phase (the whole-hole rotation) must keep it true: autoValveHoles takes the rotation with the smallest valve angle
+// AMONG THOSE THAT OBEY IT when the plain winner does not (the 36 hole wheel and every hole count that is 2 more than a multiple of 4 broke it), trying both directions of the half-hole flange
+// stagger and keeping the better valve angle (the 36 hole wheel keeps its valve between nearly parallel spokes that way), and a 1:1 wheel on the default or a table phase
+// that breaks it is turned by one hole. A wheel that already obeys it is not touched, byte for byte.
+function keySpokeRight(key, lacing) {
+  var hi = key === 'front' ? 'rotor' : 'drive', first = null, last = null;
+  SIDES.forEach(function (side) {
+    lacing[side].forEach(function (p) {
+      var a = hi === 'rotor' ? p.rim : 360 - p.rim, d = (((a - 180) % 360) + 360) % 360; // clockwise distance from the valve on the picture of the high-tension face
+      if (first === null || d < first.d) first = { d: d, side: side };
+      if (last === null || d > last.d) last = { d: d, side: side };
+    });
+  });
+  return first !== null && last.side === hi && first.side !== hi;
+}
+function turnLacing(lacing, q, N) {
+  var t = {};
+  SIDES.forEach(function (side) { t[side] = rotateLacing(lacing[side], q * 360 / N); });
+  return t;
+}
+function autoValveHoles(w, lacing, keep) {
   var N = w.rimHoles, tries = [], q, lo = -Math.floor((N - 1) / 2), hi = Math.floor(N / 2);
   for (q = lo; q <= hi; q++) {
     var t = {};
     SIDES.forEach(function (side) { t[side] = rotateLacing(lacing[side], q * 360 / N); });
+    if (keep && !keep(t)) continue; // only the rotations that obey the key spoke rule
     tries.push({ q: q, a: valveAngle(w, t) });
   }
+  if (!tries.length) return null;
   var min = Math.min.apply(null, tries.map(function (x) { return x.a; })), pick = null;
   tries.forEach(function (x) {
     if (x.a > min + 1e-7) return;
@@ -237,20 +263,37 @@ function buildGeom(W) {
     var table = LACING_2TO1_24H[key], phaseHoles = LACING_PHASE_HOLES[key + ':' + w.rimHoles];
     if (w.autoValve) {
       var autoQ = autoValveHoles(w, G[key]);
+      if (w.ratio === '1:1' && !keySpokeRight(key, turnLacing(G[key], autoQ, w.rimHoles))) { // the plain winner breaks the key spoke rule: best valve angle among the lacings and rotations that keep it
+        var keepKey = function (t) { return keySpokeRight(key, t); }, bestFix = null;
+        var fixQ = autoValveHoles(w, G[key], keepKey); // (a) the same lacing turned to a rotation that obeys the rule
+        if (fixQ !== null) bestFix = { q: fixQ, lacing: G[key], a: valveAngle(w, turnLacing(G[key], fixQ, w.rimHoles)) };
+        var otherStagger = { drive: G[key].drive, rotor: assign(w.rotor.n, w.rotor.cross, h.rotor, 15 - 180 / w.rotor.n) }; // (b) the other direction of the half-hole flange stagger
+        var flipQ = autoValveHoles(w, otherStagger, keepKey);
+        if (flipQ !== null) {
+          var flipA = valveAngle(w, turnLacing(otherStagger, flipQ, w.rimHoles));
+          if (!bestFix || flipA < bestFix.a - 1e-7) bestFix = { q: flipQ, lacing: otherStagger, a: flipA }; // only when it keeps the valve between more parallel spokes
+        }
+        if (bestFix) { G[key] = bestFix.lacing; autoQ = bestFix.q; }
+      }
       if (autoQ) SIDES.forEach(function (side) { G[key][side] = rotateLacing(G[key][side], autoQ * 360 / w.rimHoles); });
     } else if (table && w.rimHoles === 24 && w[big].n === 16 && w[small].n === 8) {
       G[key][big] = lacingFromTable(table.major, 16);
       G[key][small] = lacingFromTable(table.minor, 8);
     } else if (phaseHoles) SIDES.forEach(function (side) { G[key][side] = rotateLacing(G[key][side], phaseHoles * 360 / w.rimHoles); });
+    // no automatic valve phase: a 1:1 wheel on the default (or a table) phase that breaks the key spoke rule is turned by one hole clockwise (the nearest rotation that obeys it)
+    if (!w.autoValve && w.ratio === '1:1' && !keySpokeRight(key, G[key])) {
+      var oneHole = turnLacing(G[key], 1, w.rimHoles);
+      SIDES.forEach(function (side) { G[key][side] = oneHole[side]; });
+    }
     // rank = this spoke's position (0..N-1) among ALL spokes of the wheel (both sides together), counting clockwise around the
     // rim from 12 o'clock, drive-side point of view. rimIndex = hole number on the whole rim.
     var all = [];
     SIDES.forEach(function (side) { G[key][side].forEach(function (p) { all.push(p); }); });
     all.sort(function (a, b) { return a.rim - b.rim; });
     all.forEach(function (p, r) { p.rank = r; p.rimIndex = Math.round(p.rim * w.rimHoles / 360 - 0.5); });
-    // vrank = the same spokes counted clockwise (as seen from the drive side) starting at the valve stem, which the Studio draws at
-    // 6 o'clock (180 degrees): vrank 0 is the first spoke clockwise of the stem (the nearest one to the left of it in the default
-    // drive view). Every pattern counts by it, so the first painted spoke is the same place on every wheel.
+    // vrank = the same spokes counted clockwise by the STORED angle (the drive-side angles of geometry()) starting at the valve stem, which the Studio draws at
+    // 6 o'clock (180 degrees): vrank 0 is the first spoke past the stem by stored angle. The picture reflects the stored angles (see wheelHtml), so on the
+    // drive face vrank 0 is drawn RIGHT of the stem. Every pattern counts by it, so the first painted spoke is the same place on every wheel.
     var byValve = all.slice().sort(function (a, b) { return ((a.rim - 180 + 360) % 360) - ((b.rim - 180 + 360) % 360); });
     byValve.forEach(function (p, r) { p.vrank = r; });
   });

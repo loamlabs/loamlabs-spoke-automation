@@ -78,7 +78,8 @@ test('the capture is from the current theme and covers Solix 24h front and rear 
   for (const want of ['solix24-front-pattern-2x1-or-2x2', 'solix24-front-pattern-every-3rd-or-4th', 'solix24-front-every-spoke-painted', 'solix24-rear-pattern-2x1-or-2x2', 'solix24-rear-pattern-every-3rd-or-4th',
     'solix24-rear-every-spoke-painted', 'hydra2-front32-pattern-2x1-or-2x2', 'hydra2-rear32-every-spoke-painted', 'hydra2-front28-every-spoke-painted']) assert.ok(ids.includes(want), want);
   // the Studio value really carries the pattern that was painted (harness sanity): its colors are exactly what the Studio drew
-  for (const r of capture.results) for (const side of ['drive', 'rotor']) r.value.spokes[r.position][side].forEach((name, k) => assert.equal(HEX_TO_NAME[r.views.all.spokes[side][k].color.toLowerCase()], name, `${r.id} ${side} k=${k}`));
+  // (the capture lists each side's spokes in the Studio's PAINT order, trailing group last, so the colors are compared as sorted lists, not by position; the hub-hole alignment is tested below)
+  for (const r of capture.results) for (const side of ['drive', 'rotor']) assert.deepEqual(r.views.all.spokes[side].map((s) => HEX_TO_NAME[s.color.toLowerCase()]).sort(), r.value.spokes[r.position][side].slice().sort(), `${r.id} ${side}`);
 });
 
 for (const r of capture.results) {

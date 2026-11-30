@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NUMBERING, NUMBERING_JERRY, NUMBERING_FLAG, jerryNumberingOn, numberingFor, spokeNumber, numberSpokes } from '../_lib/spoke-numbering.js';
+import { NUMBERING, NUMBERING_JERRY, NUMBERING_TRUDI, NUMBERING_FLAG, jerryNumberingOn, numberingFor, spokeNumber, numberSpokes } from '../_lib/spoke-numbering.js';
 import { geometry } from '../_lib/studio-geometry.js';
 import { buildOrderSheet } from '../_lib/order-sheet.js';
 import { findSystemBuildRecipe, systemWheels } from '../_lib/system-build.js';
@@ -23,6 +23,7 @@ const order1466 = () => JSON.parse(fs.readFileSync(path.join(here, 'fixtures', '
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const AT = '2026-11-13T12:00:00.000Z';
 const ON = { [NUMBERING_FLAG]: 'on' };
+const V1 = { SPOKE_NUMBERING_TRUDI: 'off' }; // the TRUDI order (version 3) is the default now: version 1 is what "flag OFF" meant before and is reached with this
 const wheels1466 = () => { const o = order1466(); return systemWheels(findSystemBuildRecipe(o).recipe, null, o); };
 const geomOf = (w) => geometry({ wheels: { [w.position]: w.config } })[w.position];
 const norm = (a) => ((a % 360) + 360) % 360;
@@ -44,7 +45,7 @@ test('flag: only the exact word "on" (any case, spaces ignored) switches Jerry\'
   assert.equal(jerryNumberingOn(undefined), false);
   for (const v of ['on', 'ON', ' On ']) assert.equal(jerryNumberingOn({ [NUMBERING_FLAG]: v }), true, v);
   for (const v of ['off', '', '1', 'true', 'yes', 'onn', 'no']) assert.equal(jerryNumberingOn({ [NUMBERING_FLAG]: v }), false, v);
-  assert.equal(numberingFor({}), NUMBERING); assert.equal(numberingFor(ON), NUMBERING_JERRY);
+  assert.equal(numberingFor({}), NUMBERING_TRUDI); assert.equal(numberingFor(V1), NUMBERING); assert.equal(numberingFor(ON), NUMBERING_JERRY); assert.equal(numberingFor({ ...V1, ...ON }), NUMBERING_JERRY, 'version 2 wins over the TRUDI off switch');
   assert.equal(NUMBERING_FLAG, 'SPOKE_NUMBERING_JERRY');
   assert.equal(process.env[NUMBERING_FLAG], undefined, 'this test run does not have the flag set');
 });
@@ -53,7 +54,7 @@ test('settings: version 2, provisional, the rule is written in the settings obje
   assert.equal(NUMBERING.version, 1); assert.equal(NUMBERING.label, 'numbering version 1, provisional');
   assert.equal(NUMBERING_JERRY.version, 2); assert.equal(NUMBERING_JERRY.status, 'provisional'); assert.equal(NUMBERING_JERRY.label, 'numbering v2, provisional'); assert.equal(NUMBERING.label, 'numbering version 1, provisional', 'version 1 label unchanged (shown when the flag is off)');
   assert.deepEqual(NUMBERING_JERRY.highSide, { front: 'rotor', rear: 'drive' }); assert.deepEqual(NUMBERING_JERRY.first, { high: 2, low: 1 });
-  assert.match(NUMBERING_JERRY.rule, /spoke 2 is the first spoke to the left of the valve/); assert.match(NUMBERING_JERRY.rule, /counter-clockwise/);
+  assert.match(NUMBERING_JERRY.rule, /spoke 2 is the first spoke to the right of the valve/); assert.match(NUMBERING_JERRY.rule, /counter-clockwise/); assert.doesNotMatch(NUMBERING_JERRY.rule, /left of the valve/); // Studio mirror fix: the words say what the real wheel shows
 });
 
 test('golden: order #1466 numbered in Jerry\'s convention (front 28h, rear 32h) equals the table derived by physically flipping the wheel', () => {
@@ -118,9 +119,9 @@ test('2:1 wheels (unequal sides) are NOT changed by the flag: same numbers and t
 });
 
 test('sheet, flag OFF (no variable, "off", or an unknown word): identical to before, version 1; flag ON: only the numbering header and the spoke numbers differ', () => {
-  const base = buildOrderSheet({ orderData: order1466(), calculatedAt: AT });
+  const base = buildOrderSheet({ orderData: order1466(), calculatedAt: AT, env: V1 });
   assert.equal(base.numbering.label, 'numbering version 1, provisional'); assert.equal(base.numberingVersion, 1);
-  for (const env of [{}, { [NUMBERING_FLAG]: 'off' }, { [NUMBERING_FLAG]: 'yes' }]) assert.deepEqual(buildOrderSheet({ orderData: order1466(), calculatedAt: AT, env }), base, JSON.stringify(env));
+  for (const env of [V1, { ...V1, [NUMBERING_FLAG]: 'off' }, { ...V1, [NUMBERING_FLAG]: 'yes' }]) assert.deepEqual(buildOrderSheet({ orderData: order1466(), calculatedAt: AT, env }), base, JSON.stringify(env));
   const on = buildOrderSheet({ orderData: order1466(), calculatedAt: AT, env: ON });
   assert.equal(on.numberingVersion, 2); assert.equal(on.numbering.version, 2); assert.equal(on.numbering.label, NUMBERING_JERRY.label); assert.equal(on.numbering.rule, NUMBERING_JERRY.rule); assert.equal(on.numbering.status, 'provisional');
   assert.deepEqual(Object.keys(on.numbering), Object.keys(base.numbering), 'same shape');
@@ -146,7 +147,7 @@ test('System sample with a 2-color pattern and a Standard Studio sample: flag ON
   const stdSheet = (env) => { const componentData = md(std); const rec = findStandardStudioRecipe(std).recipe; return buildOrderSheet({ orderData: clone(std), componentData, buildReport: runCalculationEngine(rec, componentData), calculatedAt: AT, env }); };
   const log = console.log, warn = console.warn; console.log = () => {}; console.warn = () => {};
   try {
-    for (const [name, off, on] of [['system 2-color', buildOrderSheet({ orderData: clone(sys), calculatedAt: AT, env: {} }), buildOrderSheet({ orderData: clone(sys), calculatedAt: AT, env: ON })], ['standard studio', stdSheet({}), stdSheet(ON)]]) {
+    for (const [name, off, on] of [['system 2-color', buildOrderSheet({ orderData: clone(sys), calculatedAt: AT, env: V1 }), buildOrderSheet({ orderData: clone(sys), calculatedAt: AT, env: ON })], ['standard studio', stdSheet(V1), stdSheet(ON)]]) {
       assert.equal(off.numberingVersion, 1, name); assert.equal(on.numberingVersion, 2, name);
       for (let i = 0; i < off.wheels.length; i++) {
         const wo = off.wheels[i], wn = on.wheels[i];
@@ -181,9 +182,10 @@ test('webhook: with the flag ON in the environment the order note, the emails an
 test('the default (process.env) is what the endpoint and the webhook use: ON in the environment gives version 2 without passing anything', () => {
   const saved = process.env[NUMBERING_FLAG];
   try {
-    delete process.env[NUMBERING_FLAG]; assert.equal(buildOrderSheet({ orderData: order1466(), calculatedAt: AT }).numberingVersion, 1);
+    delete process.env[NUMBERING_FLAG]; assert.equal(buildOrderSheet({ orderData: order1466(), calculatedAt: AT }).numberingVersion, 3, 'the TRUDI order is the default');
     process.env[NUMBERING_FLAG] = 'on'; assert.equal(buildOrderSheet({ orderData: order1466(), calculatedAt: AT }).numberingVersion, 2);
-    process.env[NUMBERING_FLAG] = 'off'; assert.equal(buildOrderSheet({ orderData: order1466(), calculatedAt: AT }).numberingVersion, 1);
+    process.env[NUMBERING_FLAG] = 'off'; assert.equal(buildOrderSheet({ orderData: order1466(), calculatedAt: AT }).numberingVersion, 3);
+    delete process.env[NUMBERING_FLAG]; process.env.SPOKE_NUMBERING_TRUDI = 'off'; assert.equal(buildOrderSheet({ orderData: order1466(), calculatedAt: AT }).numberingVersion, 1, 'SPOKE_NUMBERING_TRUDI=off gives version 1 again'); delete process.env.SPOKE_NUMBERING_TRUDI;
   } finally { if (saved === undefined) delete process.env[NUMBERING_FLAG]; else process.env[NUMBERING_FLAG] = saved; }
 });
 

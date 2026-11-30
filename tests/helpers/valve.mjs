@@ -29,14 +29,24 @@ export function unphasedGeometry(pos, w) {
   return geometry({ wheels: { [at]: w } })[at];
 }
 
+// KEY SPOKE RULE (Jerry, Nov 30 2026): high-tension side toward you, valve at the bottom: the spoke RIGHT of the valve is a HIGH-tension spoke, the one LEFT of it a LOW-tension spoke (front: rotor is high, rear: drive).
+// The picture of the high-tension face draws the rotor face with the stored angles and the drive face reflected. Written out here, not taken from the engine.
+export function obeysKey(g, pos) {
+  const hi = pos === 'front' ? 'rotor' : 'drive'; let first = null, last = null;
+  for (const side of ['drive', 'rotor']) for (const p of g[side]) { const a = hi === 'rotor' ? p.rim : 360 - p.rim, d = mod360(a - 180); if (!first || d < first.d) first = { d, side }; if (!last || d > last.d) last = { d, side }; }
+  return last.side === hi && first.side !== hi;
+}
+
 // smallest valve angle over every whole-hole rotation of the default lacing, and the rotation (holes, positive = clockwise) the Studio's tie rule would pick
+// plainObeys: that plain winner obeys the key spoke rule (then the Studio takes it, as before); minObeying: the best valve angle among the rotations that obey it (what the Studio's lacing must at least reach otherwise)
 export function bestValve(pos, w) {
   const N = w.rimHoles, base = unphasedGeometry(pos, w), steps = [];
   for (let r = -Math.floor((N - 1) / 2); r <= Math.floor(N / 2); r++) steps.push(r);
   const angles = steps.map((r) => ({ r, a: valveDeg(turned(base, r, N), w) }));
   const min = Math.min(...angles.map((x) => x.a));
   const best = angles.filter((x) => x.a <= min + 1e-7).map((x) => x.r).sort((a, b) => Math.abs(a) - Math.abs(b) || b - a)[0];
-  return { min, rotation: best, base: valveDeg(base, w) };
+  const minObeying = Math.min(...steps.filter((r) => obeysKey(turned(base, r, N), pos)).map((r) => valveDeg(turned(base, r, N), w)));
+  return { min, rotation: best, base: valveDeg(base, w), plainObeys: obeysKey(turned(base, best, N), pos), minObeying };
 }
 
 // The valve angle measured on a rendered wheel SVG (_lib/wheel-svg.js), all-spokes image: the two spoke lines whose rim ends are nearest the valve at 6 o'clock,

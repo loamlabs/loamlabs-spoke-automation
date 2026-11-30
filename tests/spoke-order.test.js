@@ -39,11 +39,11 @@ async function allImages() {
   return out;
 }
 
-// the geometry spoke each drawn spoke is: matched by the hub hole angle (in the mirrored rotor view the angle is 360 - hub)
+// the geometry spoke each drawn spoke is: matched by the hub hole angle (since the Studio mirror fix the DRIVE view draws 360 - hub and the rotor view the stored angle)
 function geometrySpoke(side, pov, geomSide, pair) {
   let best = null;
   geomSide.forEach((p, k) => {
-    const hub = pov === 'drive' ? p.hub : (360 - p.hub) % 360;
+    const hub = pov === 'drive' ? (360 - p.hub) % 360 : p.hub;
     const d = angDiff(hub, pair.hub);
     if (!best || d < best.d) best = { d, k, p };
   });
@@ -55,7 +55,11 @@ test('the shipped rule is the Studio\'s: trailing on top', () => {
   assert.equal(FINAL_CROSS_TOP, 'trailing');
 });
 
-test('every image of every System and Standard sample wheel: on each side the trailing spokes are drawn after (above) the leading spokes, each group in spoke-number order', async () => {
+// CROSSING RULE (Jerry, Nov 29 2026; tests/mirror-fix.test.js and tests/crossing-rule.test.js test the crossings themselves): the group order inside a side is the level of the earlier crosses:
+// the KEY group (the spokes sweeping like the spoke nearest the valve on the right, seen from the side's own face) is drawn LAST (on top) on the low-tension side and FIRST (below) on the
+// high-tension side (front: rotor high, rear: drive high); seen from the other face (the far side of a both-sides picture) the reverse. Each group stays in spoke-number order.
+const keyGroupOf = (geomSide, side) => { let best = -1, bestA = -1; geomSide.forEach((p, k) => { const a = side === 'rotor' ? p.rim : (360 - p.rim) % 360; if (a < 180 - 1e-6 && a > bestA) { bestA = a; best = k; } }); return geomSide[best].sweep; };
+test('every image of every System and Standard sample wheel: on each side the spokes are painted in the crossing rule\'s order (key group first or last), each group in spoke-number order', async () => {
   let images = 0, mixed = 0, reordered = 0;
   for (const { kind, name, w, geom, images: imgs } of await allImages()) {
     for (const img of imgs) {
@@ -63,9 +67,11 @@ test('every image of every System and Standard sample wheel: on each side the tr
         const seq = pairs.map((p) => geometrySpoke(side, img.pov, geom[side], p));
         assert.equal(seq.length, geom[side].length, `${kind}/${name} ${img.cid} ${side}: every spoke drawn once`);
         assert.equal(new Set(seq.map((s) => s.k)).size, seq.length, 'each spoke exactly once');
-        const lastLeading = Math.max(-1, ...seq.map((s, i) => (s.p.sweep === 1 ? i : -1)));
-        const firstTrailing = seq.findIndex((s) => s.p.sweep === -1);
-        if (firstTrailing >= 0) assert.ok(lastLeading < firstTrailing, `${kind}/${name} ${img.cid} ${side}: a leading spoke is drawn after a trailing one`);
+        const keyS = keyGroupOf(geom[side], side), high = side === (w.position === 'front' ? 'rotor' : 'drive'), far = side !== img.pov;
+        const keyOnTop = (!high) !== far; // the level of the earlier crosses, the level the spokes are painted at
+        const lastKey = Math.max(-1, ...seq.map((s, i) => (s.p.sweep === keyS ? i : -1))), firstKey = seq.findIndex((s) => s.p.sweep === keyS);
+        const lastOther = Math.max(-1, ...seq.map((s, i) => (s.p.sweep !== keyS ? i : -1))), firstOther = seq.findIndex((s) => s.p.sweep !== keyS);
+        if (firstKey >= 0 && firstOther >= 0) { if (keyOnTop) assert.ok(lastOther < firstKey, `${kind}/${name} ${img.cid} ${side}: key group drawn last`); else assert.ok(lastKey < firstOther, `${kind}/${name} ${img.cid} ${side}: key group drawn first`); }
         for (const sw of [1, -1]) { const ks = seq.filter((s) => s.p.sweep === sw).map((s) => s.k); assert.deepEqual(ks, ks.slice().sort((a, b) => a - b), 'stable inside a group'); }
         if (seq.some((s) => s.p.sweep === 1) && seq.some((s) => s.p.sweep === -1)) mixed++;
         if (seq.some((s, i) => s.k !== i)) reordered++;

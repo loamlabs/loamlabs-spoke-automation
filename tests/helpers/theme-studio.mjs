@@ -13,9 +13,10 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { mirrorOld } from './mirror-swap.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_THEME_REF = '9fdb48f'; // NIPPLE-REPORT: was dd908ad; 9fdb48f = Agent A's nipple layer (studio-nipples), same lacing geometry
+export const DEFAULT_THEME_REF = 'b02f252'; // STUDIO-VALVE-PHASE (Nov 30 2026): the theme commit with the key spoke valve phase (branch studio-valve-phase: mirror + crossings + valve phase); was 9fdb48f (Agent A's nipple layer, studio-nipples) + the mirror swap
 
 export function themeDir() {
   if (process.env.LOAM_THEME_DIR === 'skip') return null;
@@ -53,7 +54,8 @@ export function themeSource() {
 export function loadStudio(src = themeSource()) {
   if (!src) return null;
   const window = {};
-  vm.runInNewContext(src.read('assets/spoke-studio.js'), { window, console });
+  // Studio mirror fix: a theme ref from before the fix (the pinned default) is loaded WITH the same two-line swap the theme branch made (tests/helpers/mirror-swap.mjs); a ref that already has it is untouched
+  vm.runInNewContext(mirrorOld(src.read('assets/spoke-studio.js')), { window, console });
   return window.LoamStudio;
 }
 
