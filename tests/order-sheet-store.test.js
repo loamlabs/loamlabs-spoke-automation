@@ -67,7 +67,7 @@ test('save and read back #1466: one row, the as-sent label, the six images in th
   assert.deepEqual([res.ok, res.images, res.imagesFailed], [true, 6, 0]);
   assert.equal(sb.rows.size, 1);
   const row = [...sb.rows.values()][0];
-  assert.deepEqual([row.shop, row.order_number, row.kind, row.numbering_version], ['test-store', '1466', 'system', 1]);
+  assert.deepEqual([row.shop, row.order_number, row.kind, row.numbering_version], ['test-store', '1466', 'system', 3]); // TRUDI numbering (version 3) is the default
   assert.equal(row.sheet.calculation.mode, 'as-sent'); assert.equal(row.sheet.calculation.text, 'as sent on 2026-11-13');
   assert.equal(row.images.length, 6);
   assert.deepEqual([...sb.objects.keys()].sort(), ['front-all', 'front-high', 'front-low', 'rear-all', 'rear-high', 'rear-low'].map((x) => `test-store/1466/${x}.png`));

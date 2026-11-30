@@ -112,7 +112,7 @@ test('200: the sheet of #1466 through the real handler equals buildOrderSheet() 
   assert.deepEqual(res.body.sheet.wheels, direct.wheels);
   assert.deepEqual(res.body.sheet.orderList, direct.orderList); assert.equal('i9OrderList' in res.body.sheet, false);
   assert.equal(res.body.sheet.orderName, '#1466'); assert.equal(res.body.sheet.calculation.mode, 'recalculated');
-  assert.equal(res.body.sheet.numbering.label, 'numbering version 1, provisional');
+  assert.equal(res.body.sheet.numbering.label, 'numbering version 3, TRUDI order'); // the default since the TRUDI numbering
 });
 
 test('200: "#1466" in the query works too; a Standard order gets its lengths from the calculation engine', async () => {

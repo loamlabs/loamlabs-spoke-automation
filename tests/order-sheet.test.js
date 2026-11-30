@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildOrderSheet, OrderSheetError, ORDER_SHEET_VERSION } from '../_lib/order-sheet.js';
+import { buildOrderSheet as buildOrderSheetAny, OrderSheetError, ORDER_SHEET_VERSION } from '../_lib/order-sheet.js';
+// TRUDI numbering (version 3) is the default now; these tests pin the version 1 table (golden #1466), which stays available with SPOKE_NUMBERING_TRUDI=off, so they build with it
+// (tests/spoke-numbering-trudi.test.js covers version 3, tests/spoke-numbering-jerry.test.js the flags).
+const buildOrderSheet = (o) => buildOrderSheetAny({ env: { SPOKE_NUMBERING_TRUDI: 'off' }, ...o });
 import { buildSystemReport } from '../_lib/system-report.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
 import { buildI9OrderList } from '../_lib/i9-order-list.js';

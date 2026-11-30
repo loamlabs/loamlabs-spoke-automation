@@ -54,8 +54,33 @@ export const NUMBERING_JERRY = {
 };
 /** true when the environment switches Jerry's convention on (only the exact word "on", any case); default OFF. */
 export const jerryNumberingOn = (env = process.env) => String(env && env[NUMBERING_FLAG] != null ? env[NUMBERING_FLAG] : '').trim().toLowerCase() === 'on';
-/** the numbering settings in force: NUMBERING (version 1) unless the flag is on. */
-export const numberingFor = (env = process.env) => (jerryNumberingOn(env) ? NUMBERING_JERRY : NUMBERING);
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// VERSION 3: THE TRUDI ORDER (Jerry, Nov 29 2026), the numbering of his TRUDI truing station, THE DEFAULT. Hold the wheel with the HIGH-tension side toward you and the valve stem at the
+// bottom (the picture of that face, as the Studio and the email draw it since the mirror fix). The first spoke to the LEFT of the valve is spoke 1 and it is a LOW-tension spoke. Spoke 2 is the
+// next spoke clockwise (further left, up and over), a HIGH-tension spoke, and so on all the way round: ODD numbers are low-tension spokes, EVEN numbers are high-tension spokes. The spoke
+// RIGHT of the valve on that face is the LAST number (even: 24 on a 24h wheel, 32 on a 32h wheel). High tension side: front = rotor side, rear = drive side. One number per spoke, both sides together.
+// The numbers are a property of the wheel, not of the face you look at: the same spoke keeps its number whichever face is toward you.
+// Compared with version 1 / version 2 the low-tension numbers are the same spokes only for spoke 1; every spoke from 2 on is counted the other way round (v2 spoke 2 = TRUDI N, v2 spoke 3 = TRUDI N-1 ...).
+// Where the rule cannot hold as written: (a) a wheel whose first spoke left of the valve is a HIGH-tension spoke (the Studio's valve phase put it there, seen on a 36h Standard rear): spoke 1 is then the
+// first LOW-tension spoke clockwise from the valve, so odd = low and even = high still hold and the high spoke left of the valve is the last number; (b) wheels with unequal sides (2:1 hubs such as
+// Solix 24h: the valve sits between two high-tension spokes and there is no odd / even split): not decided by the rule, each side is numbered 1, 2, 3 ... as in version 1 (NUMBERING.unequalSides).
+// Switch back to version 1 without a deploy: set SPOKE_NUMBERING_TRUDI=off (SPOKE_NUMBERING_JERRY=on still selects version 2).
+export const NUMBERING_TRUDI_FLAG = 'SPOKE_NUMBERING_TRUDI';
+export const NUMBERING_TRUDI = {
+  version: 3,
+  status: 'trudi',
+  convention: 'trudi',
+  label: 'numbering version 3, TRUDI order',
+  valveAngle: 180,
+  highSide: { front: 'rotor', rear: 'drive' },
+  unequalSides: 'per-side',                         // 2:1 wheels: 1, 2, 3 ... per side, as version 1 (NOT decided)
+  rule: 'TRUDI order: hold the wheel with the HIGH-tension side toward you and the valve stem at the bottom. The first spoke to the LEFT of the valve is spoke 1 (a low-tension spoke). Count clockwise, further left and up and over: spoke 2 is the next spoke (a high-tension spoke), then 3, 4, 5 ... Odd numbers are low-tension spokes, even numbers are high-tension spokes. The spoke to the RIGHT of the valve is the last number (24 on a 24h wheel). High-tension side: front = rotor side, rear = drive side. Wheels with unequal sides (2:1): each side 1, 2, 3 ... as in version 1.'
+};
+/** true when the environment switches the TRUDI order OFF (only the exact word "off", any case); the default is ON. */
+export const trudiNumberingOff = (env = process.env) => String(env && env[NUMBERING_TRUDI_FLAG] != null ? env[NUMBERING_TRUDI_FLAG] : '').trim().toLowerCase() === 'off';
+/** the numbering settings in force: Jerry's version 2 when SPOKE_NUMBERING_JERRY=on, else version 1 when SPOKE_NUMBERING_TRUDI=off, else the TRUDI order (version 3). */
+export const numberingFor = (env = process.env) => (jerryNumberingOn(env) ? NUMBERING_JERRY : (trudiNumberingOff(env) ? NUMBERING : NUMBERING_TRUDI));
 
 const SIDES = ['drive', 'rotor'];
 const norm = (a) => (((a % 360) + 360) % 360);
@@ -79,6 +104,30 @@ function jerryNumber(position, side, k, geom) {
   return { number: n, text: String(n), high };
 }
 
+/** The TRUDI order for ONE spoke of a wheel with equal sides (see NUMBERING_TRUDI). Returns { number: null } when the order cannot be told (the caller then uses version 1). */
+function trudiNumber(position, side, k, geom) {
+  const empty = { number: null, text: null, high: null };
+  const N = NUMBERING_TRUDI, highSide = N.highSide[position];
+  if (!highSide) return empty;
+  const all = [];
+  for (const sd of SIDES) geom[sd].forEach((p, i) => {
+    // the picture of the HIGH-tension face (the mirror fix): the rotor face draws the stored angle, the drive face the reflected one; every spoke of the wheel, both sides, is seen on it
+    const a = highSide === 'rotor' ? norm(Number(p && p.rim)) : norm(360 - Number(p && p.rim));
+    all.push({ side: sd, i, d: norm(a - N.valveAngle) }); // d = clockwise distance from the valve on that picture (0 .. 360); clockwise = leftwards from the valve
+  });
+  if (all.some((s) => !Number.isFinite(s.d))) return empty;
+  all.sort((x, y) => x.d - y.d || (x.side === y.side ? x.i - y.i : (x.side === 'drive' ? -1 : 1)));
+  const total = all.length;
+  const first = all.findIndex((s) => s.side !== highSide); // spoke 1 = the first LOW-tension spoke clockwise from the valve (normally the very first spoke left of the valve)
+  if (first < 0 || total % 2 !== 0) return empty;
+  const idx = all.findIndex((s) => s.side === side && s.i === k);
+  if (idx < 0) return empty;
+  const n = ((idx - first + total) % total) + 1;
+  // odd = low, even = high must hold for every spoke (sides alternate round the rim); if they do not, the rule cannot be applied to this wheel
+  for (let c = 0; c < total; c++) if ((((c - first + total) % total) + 1) % 2 === 1 === (all[c].side === highSide)) return empty;
+  return { number: n, text: String(n), high: side === highSide };
+}
+
 /** Clockwise distance of a spoke's rim hole from the valve, as seen from `side`'s own face (0 = at the valve). */
 function distanceFromValve(rimAngle, side) {
   const seen = NUMBERING.povOfSide[side] === 'mirror' ? norm(360 - rimAngle) : norm(rimAngle);
@@ -97,6 +146,7 @@ export function spokeNumber(o) {
     const { position, side, k, geom } = o || {};
     if (!SIDES.includes(side) || !geom || !Array.isArray(geom[side]) || !Number.isInteger(k) || k < 0 || k >= geom[side].length) return empty;
     for (const s of SIDES) if (!Array.isArray(geom[s])) return empty;
+    if (o.numbering && o.numbering.convention === 'trudi' && geom.drive.length === geom.rotor.length) { const t = trudiNumber(position, side, k, geom); if (t.number !== null) return t; } // version 3; a wheel it cannot number falls through to version 1
     if (o.numbering && o.numbering.convention === 'jerry' && geom.drive.length === geom.rotor.length) return jerryNumber(position, side, k, geom); // flag SPOKE_NUMBERING_JERRY=on; 2:1 wheels fall through to version 1
     const list = geom[side].map((p, i) => ({ i, d: distanceFromValve(Number(p && p.rim), side) }));
     if (list.some((p) => !Number.isFinite(p.d))) return empty;
