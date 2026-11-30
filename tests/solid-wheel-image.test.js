@@ -58,7 +58,7 @@ test('solid REAR wheel, custom front wheel (the Solix 24h sample): 1 + 3 images,
 
 test('the solid wheel image really is the full wheel in one color: both sides drawn, every spoke Black, hub in the hub color', async () => {
   const { report } = await reportFor('solix-24h-wheelset-front-custom-rear-solid');
-  const svg = report.images.find((i) => i.cid === 'rear-all-spokes').svg;
+  const svg = report.images.find((i) => i.cid === 'rear-all-spokes').svg.replace(/<g data-nipples="\d+">[\s\S]*?<\/g>/, ''); // without the picture-only nipple layer (own test below)
   const lines = (side) => { const m = new RegExp(`<g data-side="${side}">([\\s\\S]*?)</g>`).exec(svg); return m ? (m[1].match(/<line /g) || []).length : 0; };
   assert.equal(lines('drive'), 32, '16 drive spokes (edge + color line each)');
   assert.equal(lines('rotor'), 16, '8 rotor spokes');

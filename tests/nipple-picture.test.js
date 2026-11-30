@@ -12,7 +12,8 @@ import { renderSheetImage } from '../_lib/order-sheet-image.js';
 import { runCalculationEngine } from '../api/index.js';
 import { findStandardStudioRecipe, standardWheels } from '../_lib/standard-build.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
-import { buildCustomerEmail, renderWheelImages } from '../_lib/system-report.js';
+import { buildCustomerEmail, renderWheelImages, buildSystemReport } from '../_lib/system-report.js';
+import { hexFor } from '../_lib/system-build.js';
 import { systemWheels, findSystemBuildRecipe } from '../_lib/system-build.js';
 import { nippleInfoFor } from '../_lib/nipple-build.js';
 import { NIPPLE_COLORS } from '../_lib/studio-nipples.js';
@@ -134,11 +135,44 @@ test('no nipple component (older order) or no known color: no nipples drawn, as 
   assert.equal(small.images.some((i) => i.svg.includes('data-nipples')), false, 'under 140 px');
 });
 
-test('System (Industry Nine) wheels have no nipple choice in the build, so their pictures are unchanged', async () => {
+// SYSTEM FAUX NIPPLES (Jerry, Nov 30): Industry Nine System spokes are one piece (no nipple installed), but the PICTURES draw a nipple at each spoke's rim end in that spoke's own color,
+// like the System Studio. Pictures only: no System text, note, sheet field or email line ever says anything about a nipple.
+const sysReport = async (name) => { const o = order(name, 'system'); return { o, report: await buildSystemReport({ recipe: findSystemBuildRecipe(o).recipe, orderData: o, renderPng: png }) }; };
+const SYSTEM_SAMPLES_FOR_NIPPLES = ['hydra2-wheelset-32f-32r', 'solix-24h-wheelset-front-custom-rear-solid', 'hydra2-front-28h-only'];
+
+test('System (Industry Nine) wheels: every picture draws one nipple per drawn spoke, in that spoke\'s own color, behind the rim (one-color, multi-color, side-only views)', async () => {
+  let multi = 0, seen = 0;
+  for (const name of SYSTEM_SAMPLES_FOR_NIPPLES) {
+    const { report } = await sysReport(name);
+    for (const img of report.images) {
+      const w = report.wheels.find((x) => x.position === img.position), l = layer(img.svg);
+      assert.ok(l, `${name} ${img.cid}: nipples drawn`);
+      const want = img.sides.flatMap((s) => w.colors[s].map((c) => (w.hexOf || hexFor)(c).toLowerCase())).sort();
+      assert.equal(l.n, want.length, `${name} ${img.cid}: one nipple per drawn spoke`);
+      assert.deepEqual(fills(l.body).sort(), want, `${name} ${img.cid}: each nipple in its spoke's color`);
+      assert.ok(img.svg.indexOf('<g data-nipples') > img.svg.lastIndexOf('<g data-side'), 'after the spokes, before the rim');
+      if (new Set(want).size > 1) multi++;
+      seen++;
+    }
+  }
+  assert.ok(seen >= 8 && multi >= 2, `${seen} pictures, ${multi} multi-color`);
+});
+
+test('System wheels: no text anywhere says anything about a nipple (internal report, customer email, I9 list, notes) and the wheel objects carry no nipple field', async () => {
+  for (const name of SYSTEM_SAMPLES_FOR_NIPPLES) {
+    const { o, report } = await sysReport(name);
+    const customer = buildCustomerEmail({ wheels: report.wheels, images: report.images, orderData: o });
+    for (const [label, s] of [['report html', report.html], ['customer html', customer.html], ['report text', JSON.stringify(report.text || '')], ['customer text', JSON.stringify(customer.text || '')]]) {
+      assert.equal(/nipple/i.test(s), false, `${name} ${label}`);
+    }
+    for (const w of report.wheels) assert.equal(w.nipples === undefined && w.nipplePicture === undefined, true, 'no nipple data on a System wheel');
+  }
+});
+
+test('System wheels with the faux-nipple switch off (fauxNipples: false, tests only) are drawn exactly as before', async () => {
   const o = order('hydra2-wheelset-32f-32r', 'system'), recipe = findSystemBuildRecipe(o).recipe;
   for (const w of systemWheels(recipe, null, o)) {
-    assert.equal(w.nipples === undefined && w.nipplePicture === undefined, true);
-    for (const img of (await renderWheelImages({ ...w, rimRing: null }, png, 600)).images) assert.equal(img.svg.includes('data-nipples'), false);
+    for (const img of (await renderWheelImages({ ...w, rimRing: null, fauxNipples: false }, png, 600)).images) assert.equal(img.svg.includes('data-nipples'), false);
   }
 });
 
@@ -171,10 +205,22 @@ test('order sheet picture: a one-color wheel draws its nipples in the cart color
   for (const w of none.wheels) { assert.equal(w.redraw.nipplesHex, null); assert.equal(layer(await sheetSvg(w)), null); }
 });
 
-test('order sheet picture: System (Industry Nine) sheets are unchanged (no nipple colour, redraw.nipplesHex null)', async () => {
+test('order sheet picture, System: draws a nipple per spoke in its spoke color; the sheet data and text say nothing about nipples (redraw.nipplesHex stays null)', async () => {
   const s = buildOrderSheet({ orderData: JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'order-1466.json'), 'utf8')), calculatedAt: '2026-11-30T00:00:00.000Z' });
-  for (const w of s.wheels) { assert.equal(w.redraw.nipplesHex, null); assert.equal(layer(await sheetSvg(w)), null); }
+  for (const w of s.wheels) {
+    assert.equal(w.redraw.nipplesHex, null);
+    assert.equal(w.redraw.autoValvePhase, false);
+    const l = layer(await sheetSvg(w));
+    assert.ok(l, `${w.position}: nipples drawn on the sheet picture`);
+    assert.equal(l.n, w.total);
+    assert.deepEqual(fills(l.body).sort(), [...w.redraw.colorsHex.drive, ...w.redraw.colorsHex.rotor].map((c) => c.toLowerCase()).sort());
+  }
+  assert.equal(/nipple/i.test(JSON.stringify(s).replace(/"nipplesHex":null/g, '')), false, 'no nipple wording in the sheet (only the old empty data key)');
+  // a Standard sheet wheel without nipple data (older order) still draws none
+  const none = sheetOf(withRecipe(order(ONE_COLOR), (r) => { delete r.components.frontNipples; delete r.components.rearNipples; }));
+  for (const w of none.wheels) { assert.equal(w.redraw.autoValvePhase, true); assert.equal(layer(await sheetSvg(w)), null); }
 });
+
 
 test('whole webhook, both emails: a one-color red Standard build gets red nipples in the builder email AND the customer email pictures, and nothing else changes', async () => {
   const o = setNipples(order(ONE_COLOR), 'Red', 'Red'), base = order(ONE_COLOR);

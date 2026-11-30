@@ -55,7 +55,7 @@ async function allImages() {
   for (const [kind, names] of [['system', SYSTEM_SAMPLES], ['standard', STD_SAMPLES]]) {
     for (const name of names) {
       for (const w of wheelsOf(kind, name)) {
-        const r = await renderWheelImages({ ...w, rimRing: null, nipples: null, nipplePicture: null }, png, 600); // NIPPLE-PICTURE: these tests compare spokes, rim, valve and hub with older commits that have no nipples (a nipple layer also moves the plain rim circle after the spokes, the Studio's order); the nipple pictures are tested in nipple-picture.test.js
+        const r = await renderWheelImages({ ...w, rimRing: null, nipples: null, nipplePicture: null, fauxNipples: false }, png, 600); // NIPPLE-PICTURE: these tests compare spokes, rim, valve and hub with older commits that have no nipples (a nipple layer also moves the plain rim circle after the spokes, the Studio's order); the nipple pictures are tested in nipple-picture.test.js
         assert.equal(r.errors.length, 0, `${name} ${w.position}: ${r.errors}`);
         out.push({ kind, name, w, images: r.images });
       }
