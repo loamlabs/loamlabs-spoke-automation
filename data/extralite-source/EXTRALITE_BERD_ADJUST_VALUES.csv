@@ -1,0 +1,23 @@
+variant_id,hub,variant_title,drilling,position,berd_length_adjust_mm,mean_engine_minus_table_mm,printed_minus_(table-2)_mean,min,max
+68065359462707,"CyberFront SPD 3+ Front Hub - 6-Bolt","24h / Black / 12x100mm",24h,front,-4.3,4.31,0,0,0
+68065359495475,"CyberFront SPD 3+ Front Hub - 6-Bolt","24h / Black / 9x100mm QR",24h,front,-4.3,4.31,0,0,0
+68065360576819,"CyberRear SPD 3+ Rear Hub - 6-Bolt","24h / Black / 12x142mm",24h,rear,-4.2,4.22,0.04,-2,2
+68065414349107,"CyberRear SPD 3+ Rear Hub - 6-Bolt","24h / Black / 10x135mm QR",24h,rear,-4.2,4.22,0.04,-2,2
+68065361101107,"CyberFront SPC 3+ Front Hub - Centerlock","24h / Black / 12x100mm",24h,front,-4.3,4.31,0,0,0
+68065361133875,"CyberFront SPC 3+ Front Hub - Centerlock","24h / Black / 9x100mm QR",24h,front,-4.3,4.31,0,0,0
+68065362346291,"CyberRear SPC 3+ Rear Hub - Centerlock","24h / Black / 12x142mm",24h,rear,-4.2,4.22,0.04,-2,2
+68065414381875,"CyberRear SPC 3+ Rear Hub - Centerlock","24h / Black / 10x135mm QR",24h,rear,-4.2,4.22,0.04,-2,2
+68065363067187,"HyperSmart 3+ Front Hub","24h / Black / 12x100mm",24h,front,-6.8,6.8,-0.04,-2,2.5
+68065363099955,"HyperSmart 3+ Front Hub","28h / Black / 12x100mm",28h,front,-5.5,5.46,-0.08,-1.5,1.5
+68065363132723,"HyperSmart 3+ Front Hub","24h / Black / 15x100mm",24h,front,-6.8,6.8,-0.04,-2,2.5
+68065363165491,"HyperSmart 3+ Front Hub","28h / Black / 15x100mm",28h,front,-5.5,5.46,-0.08,-1.5,1.5
+68065363198259,"HyperSmart 3+ Front Hub","24h / Black / 9x100mm QR",24h,front,-6.8,6.8,-0.04,-2,2.5
+68065363231027,"HyperSmart 3+ Front Hub","28h / Black / 9x100mm QR",28h,front,-5.5,5.46,-0.08,-1.5,1.5
+68065363263795,"HyperSmart 3+ Front Hub","24h / Black / 15x110mm",24h,front,-6.8,6.8,-0.04,-2,2.5
+68065363296563,"HyperSmart 3+ Front Hub","28h / Black / 15x110mm",28h,front,-5.5,5.46,-0.08,-1.5,1.5
+68065365262643,"HyperSmart 3+ Rear Hub","24h / Black / 12x142mm",24h,rear,-6.0,5.97,-0.04,-2,2.5
+68065365295411,"HyperSmart 3+ Rear Hub","28h / Black / 12x142mm",28h,rear,-5.7,5.74,0.04,-1.5,1.5
+68065365328179,"HyperSmart 3+ Rear Hub","24h / Black / 12x148mm (Boost)",24h,rear,-6.0,5.97,-0.04,-2,2.5
+68065365360947,"HyperSmart 3+ Rear Hub","28h / Black / 12x148mm (Boost)",28h,rear,-5.7,5.74,0.04,-1.5,1.5
+68065414414643,"HyperSmart 3+ Rear Hub","24h / Black / 10x135mm QR",24h,rear,-6.0,5.97,-0.04,-2,2.5
+68065414447411,"HyperSmart 3+ Rear Hub","28h / Black / 10x135mm QR",28h,rear,-5.7,5.74,0.04,-1.5,1.5
