@@ -16,7 +16,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const args = process.argv.slice(2);
 const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const SAMPLES = ['steel-jbend-wheelset', 'berd-straightpull-front', 'rimbrake-front-own-rear-hub'];
+// EXTRALITE-BERD: berd-straightpull-front moved to the additions-only list below (every non-hook-flange Berd wheel now carries the one insert line in the note and the email)
+const SAMPLES = ['steel-jbend-wheelset', 'rimbrake-front-own-rear-hub'];
 const EVENTS = ['orders/create', 'orders/cancelled'];
 
 let beforeDir = arg('--before-dir');
@@ -76,7 +77,7 @@ console.table(rows);
 // ---- INTENDED ADDITIONS: Standard orders that carry the theme's standardStudio key (samples/standard/std-*.json). These are expected to differ, but ONLY by
 // additions: the note and the internal email must keep every old line (nothing removed), the subject, the recipient and the inventory / restock behavior must stay
 // identical. The differences are written out as unified diffs in out/standard-proof/diff/ for review. A removed line or a changed inventory is a failure.
-const INTENDED = fs.readdirSync(path.join(root, 'samples', 'standard')).filter((f) => /^std-.*\.json$/.test(f)).map((f) => f.replace(/\.json$/, ''));
+const INTENDED = fs.readdirSync(path.join(root, 'samples', 'standard')).filter((f) => /^std-.*\.json$/.test(f)).map((f) => f.replace(/\.json$/, '')).concat(['berd-straightpull-front']);
 fs.mkdirSync(path.join(outDir, 'diff'), { recursive: true });
 const gitDiff = (a, b) => { try { return execFileSync('git', ['-c', 'core.safecrlf=false', '-c', 'core.autocrlf=false', 'diff', '--no-index', '--no-color', '--unified=1', a, b], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { return e.stdout ? e.stdout.toString() : String(e); } };
 const countLines = (d, sign) => d.split('\n').filter((l) => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).length;

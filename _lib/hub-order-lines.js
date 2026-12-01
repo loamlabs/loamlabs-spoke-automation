@@ -49,18 +49,30 @@ export function kitIdsOf(raw) {
   return { ids, problem: null };
 }
 
-/** EXTRALITE-ESTIMATE: the CHECK BEFORE BUILDING line when this hub variant (a gid or the digits) is one of the estimated Extralite hub variants; null for every other hub. */
-export function estimatedHubLine(variantId) {
+// EXTRALITE-BERD: the line every non-hook-flange Berd wheel carries (the builder adds the "Berd Hub Inserts and Spoke Holding Rods" product to every such build),
+// and the sentence an estimated Extralite hub carries when the spokes are Berd (its length follows Extralite's table for Berd with inserts, so the steel wording
+// "may be up to 4 mm long (round lengths UP)" must not be printed there).
+export const BERD_INSERT_LINE = 'USE BERD TANGENTIAL STRAIGHT-PULL INSERTS';
+export const BERD_EXTRALITE_LINE = "Berd spoke length follows Extralite's table for Berd with inserts. The hub geometry is estimated from the maker's drawing, not measured: check the first order of this model against the hub in hand.";
+
+/** EXTRALITE-ESTIMATE: the CHECK BEFORE BUILDING line when this hub variant (a gid or the digits) is one of the estimated Extralite hub variants; null for every other hub.
+ *  EXTRALITE-BERD: with { berd: true } the Berd wording is returned instead (no "round UP"). */
+export function estimatedHubLine(variantId, opts) {
   const id = idOf(variantId);
   if (!id || !Object.prototype.hasOwnProperty.call(ESTIMATED_HUB_VARIANTS, id)) return null;
+  if (opts && opts.berd) return BERD_EXTRALITE_LINE;
   return `CHECK BEFORE BUILDING: ${ESTIMATED_HUB_SENTENCE}. Check the spoke length against the hub in hand before ordering spokes for the first order of this model.`;
 }
 
-/** What runCalculationEngine adds to a wheel's inputs. Only keys with a value (so an order without any of it is byte-identical to before). */
-export function hubInputsExtras(hub, kitRaw) {
+/** What runCalculationEngine adds to a wheel's inputs. Only keys with a value (so an order without any of it is byte-identical to before).
+ *  ctx (Berd branch only): { berd: true, hubType, berdAdjust } adds the insert line for a non-hook-flange hub, the Berd wording of the Extralite estimate, and the hub's Berd length adjustment when it is not 0. */
+export function hubInputsExtras(hub, kitRaw, ctx) {
   const out = {};
+  const berd = !!(ctx && ctx.berd);
   const v = hubVariantText(hub); if (v) out.hubVariant = v;
-  const est = estimatedHubLine(hub && hub.variantId); if (est) out.hubEstimate = est;
+  if (berd && ctx.hubType !== 'Hook Flange') out.berdInsertNote = BERD_INSERT_LINE;
+  if (berd && Number.isFinite(ctx.berdAdjust) && ctx.berdAdjust !== 0) out.berdAdjust = ctx.berdAdjust;
+  const est = estimatedHubLine(hub && hub.variantId, { berd }); if (est) out.hubEstimate = est;
   const k = kitIdsOf(kitRaw);
   if (k.ids.length) out.kitVariantIds = k.ids;
   if (k.problem) out.kitProblem = k.problem;
