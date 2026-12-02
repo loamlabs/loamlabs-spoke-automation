@@ -212,8 +212,11 @@ export function buildOrderSheet(o) {
           version: 1, orderNumber: orderNumber != null ? String(orderNumber) : null, snapshotDate: null,
           text: i9.text, cartLink: null, cartLinkAdds: null, orderByEmailText: null,
           sections: JSON.parse(JSON.stringify(i9.sections)),
-          scope: 'parts'
+          scope: 'parts',
+          // only when there is one ("Order has I9 SYSTEM spokes - check by hand"); also an order-level flag, so the sheet shows it outside the list too
+          ...(i9.warnings && i9.warnings.length ? { warnings: i9.warnings.slice() } : {})
         };
+        if (i9.warnings && i9.warnings.length) sheet.orderChecks.push(...i9.warnings);
         sheet.orderListStatus = 'present'; sheet.orderListNote = null;
       } catch (e) { sheet.orderListStatus = 'error'; sheet.orderListNote = `The I9 parts list could not be built (${str(e && e.message, 200)}).`; }
     }

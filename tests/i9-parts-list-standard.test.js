@@ -47,7 +47,7 @@ const like1485 = (n = 99001) => standardOrder(n, (r) => {
 
 /* ------------------------------------------------------------------ the cases Jerry named */
 
-test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: two hub lines, no rim line, status present, scope parts', () => {
+test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: two hub lines, two "customer-supplied" rim lines, status present, scope parts', () => {
   const s = sheetOf(like1485());
   assert.equal(s.kind, 'standard'); assert.equal(s.orderListStatus, 'present'); assert.equal(s.orderListNote, null);
   const L = s.orderList;
@@ -59,8 +59,12 @@ test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: t
     'D. HUBS (from I9)',
     '   Front: Industry Nine Hydra2 Front Hub - 6-Bolt (32h / Silver / 15x110mm)',
     '   Rear: Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm (Boost)), driver XD',
+    '',
+    'E. RIMS (from I9)',
+    '   Front: customer-supplied',
+    '   Rear: customer-supplied',
     ''
-  ].join('\n'), 'no rim block: no wheel has an I9 rim');
+  ].join('\n'), 'a generic "Your Own Rim" next to an I9 hub: customer-supplied (Jerry, Dec 2)');
   assert.deepEqual(Object.keys(L.sections), ['prebuilt', 'dealerSpokes', 'orderByEmail', 'hubs', 'rims'], 'the same section names as the System list');
   assert.deepEqual(L.sections.prebuilt, { lines: [], none: true, wheels: [] });
   assert.deepEqual(L.sections.dealerSpokes, { lines: [], sides: [], noLength: [], cartLink: null });
@@ -69,7 +73,11 @@ test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: t
     { position: 'front', text: 'Industry Nine Hydra2 Front Hub - 6-Bolt (32h / Silver / 15x110mm)', customerSupplied: false },
     { position: 'rear', text: 'Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm (Boost)), driver XD', customerSupplied: false }
   ]);
-  assert.deepEqual(L.sections.rims, { lines: [], wheels: [] });
+  assert.deepEqual(L.sections.rims.wheels, [
+    { position: 'front', text: 'customer-supplied', customerSupplied: true, i9Code: null },
+    { position: 'rear', text: 'customer-supplied', customerSupplied: true, i9Code: null }
+  ]);
+  assert.equal('warnings' in L, false, 'no warnings key without I9 spokes'); assert.deepEqual(s.orderChecks, []);
   assert.ok([...L.sections.hubs.lines, ...L.sections.rims.lines].every((x) => L.text.includes(x)), 'the section lines are lines of the text');
   assert.equal(/spoke|nipple/i.test(L.text), false, 'no spoke or nipple word in the parts list');
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s, 'plain JSON');
@@ -114,6 +122,35 @@ test('customer-supplied I9 parts on a Standard wheel get the System list\'s word
   const L = sheetOf(o).orderList;
   assert.deepEqual(L.sections.hubs.wheels, [{ position: 'rear', text: 'customer-supplied', customerSupplied: true }]);
   assert.deepEqual(L.sections.rims.wheels, [{ position: 'front', text: 'customer-supplied', customerSupplied: true, i9Code: null }]);
+});
+
+test('a generic "Your Own Rim" gets a customer-supplied line ONLY on a wheel with an I9 hub; a "Your Own Rim" next to a non-I9 hub gets nothing', () => {
+  const o = standardOrder(99010, (r) => { r.components.frontHub = clone(I9_FRONT); r.components.frontRim = clone(OWN_RIM); r.components.rearRim = clone(OWN_RIM); /* rear hub stays Hope */ });
+  const L = sheetOf(o).orderList;
+  assert.deepEqual(L.sections.rims.wheels, [{ position: 'front', text: 'customer-supplied', customerSupplied: true, i9Code: null }]);
+  assert.deepEqual(L.sections.hubs.wheels.map((w) => w.position), ['front']);
+  const none = standardOrder(99011, (r) => { r.components.frontRim = clone(OWN_RIM); r.components.rearRim = clone(OWN_RIM); }); // Hope hubs, own rims: no I9 part at all
+  assert.equal(sheetOf(none).orderList, null);
+});
+
+const I9_SYSTEM_SPOKES = { variantId: 'gid://shopify/ProductVariant/990009', title: 'Industry Nine SYSTEM Spokes', variantTitle: 'Black', vendor: 'Industry Nine' };
+
+test('a Standard order with Industry Nine SYSTEM Spokes: the warning line under the header, in orderList.warnings and in the sheet\'s orderChecks; never spoke lines', () => {
+  const o = standardOrder(99012, (r) => { r.components.rearHub = clone(I9_REAR); r.components.rearSpokes = { ...r.components.rearSpokes, ...clone(I9_SYSTEM_SPOKES) }; });
+  const s = sheetOf(o), L = s.orderList;
+  assert.equal(s.orderListStatus, 'present');
+  assert.ok(L.text.startsWith('I9 PARTS TO ORDER  -  order #99012\nOrder has I9 SYSTEM spokes - check by hand\n\nD. HUBS (from I9)\n'), L.text);
+  assert.deepEqual(L.warnings, ['Order has I9 SYSTEM spokes - check by hand']);
+  assert.ok(s.orderChecks.includes('Order has I9 SYSTEM spokes - check by hand'));
+  assert.deepEqual(L.sections.dealerSpokes, { lines: [], sides: [], noLength: [], cartLink: null }, 'no spoke handling');
+  assert.deepEqual(Object.keys(L), ['version', 'orderNumber', 'snapshotDate', 'text', 'cartLink', 'cartLinkAdds', 'orderByEmailText', 'sections', 'scope', 'warnings']);
+  // I9 spokes alone (no I9 hub or rim): the list is still there, with the warning only
+  const only = standardOrder(99013, (r) => { r.components.frontSpokes = { ...r.components.frontSpokes, ...clone(I9_SYSTEM_SPOKES) }; r.components.frontRim = { ...r.components.frontRim, title: 'Reserve 30|HD AL', vendor: 'Reserve' }; r.components.rearRim = { ...r.components.rearRim, title: 'Reserve 30|HD AL', vendor: 'Reserve' }; });
+  const s2 = sheetOf(only);
+  assert.equal(s2.orderListStatus, 'present'); assert.equal(s2.orderList.text, 'I9 PARTS TO ORDER  -  order #99013\nOrder has I9 SYSTEM spokes - check by hand\n');
+  assert.deepEqual([s2.orderList.sections.hubs, s2.orderList.sections.rims], [{ lines: [], wheels: [] }, { lines: [], wheels: [] }]);
+  // Sapim spokes: no warning
+  assert.equal('warnings' in sheetOf(standardOrder(99014, (r) => { r.components.rearHub = clone(I9_REAR); })).orderList, false);
 });
 
 test('detection: vendor first (Industry Nine hubs; Industry Nine or We Are One rims), title only when the vendor is missing; generic own parts and virtual components never', () => {
