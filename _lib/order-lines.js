@@ -1,6 +1,7 @@
 // EMAIL-LINES: two extra lines in the key inputs of the builder email and the order note: "Freehub body: SRAM XD" (rear wheel) and "Rule: <preconfigured rule name>".
 // Printed only when the value exists, so every order without them is byte-identical to before. Pure functions, no network.
-import { cartNippleOf } from './nipple-build.js'; // NIPPLES-ROW
+import { cartNippleOf, nippleInfoFor } from './nipple-build.js'; // NIPPLES-ROW; NIPPLE-LINE-NOTICE
+import { convertedNippleLinesOf, nippleLineWheels, nippleColorOfLine } from './nipple-lines.js'; // NIPPLE-LINE-NOTICE
 import { variantPartsOf, isPerSpokeLine, wheelsOfLine } from './per-spoke.js'; // PER-SPOKE-LINE-NOTICE
 import { propValue, spokeCountOf } from './system-build.js'; // PER-SPOKE-LINE-NOTICE
 
@@ -135,5 +136,75 @@ export function perSpokeLineNotice(orderData, buildRecipe) {
   } catch (error) {
     console.error('PER-SPOKE-LINE-NOTICE: could not read the spoke lines:', error);
     return ["Per-spoke line check: this order's spoke lines could not be read, so the spoke line quantities were not checked. Check them by hand"];
+  }
+}
+
+// NIPPLE-LINE-NOTICE (nipple per-count): builder nipple products sell per nipple (unit price below $2.00): the nipple cart line holds quantity = the wheel's hole count, one line per colour on
+// a mixed wheel (a merged Front/Rear line = front + rear). A converted line whose quantity differs from the wheel's count is an under-charge (too LOW: a stale tab or cart still adds ONE nipple) or an
+// over-charge (too HIGH); a right total with the wrong colours is a colour mismatch against the Studio's colour counts. Same mechanism as perSpokeLineNotice: note WARNINGS, red box, subject ACTION REQUIRED.
+//  - Only converted lines are ever judged (unit price below $2.00 on the two builder nipple products). Old flat lines ($19.99 / $25.99, quantity 1 per wheel) and every other line are never touched.
+//  - Only lines of THIS build (same _BuildID) whose product is the nipple product of this build's recipe. A solid wheel expects one colour x the hole count; a mixed wheel the Studio's colour counts.
+//  - Never throws: an order whose lines cannot be read gives one neutral sentence.
+export function nippleLineNotice(orderData, buildRecipe) {
+  try {
+    const lines = convertedNippleLinesOf(orderData);
+    if (!lines.length) return [];
+    const comps = (buildRecipe && buildRecipe.components) || {};
+    const orderNo = orderData && (orderData.order_number || orderData.name);
+    const tag = orderNo ? ` (order #${String(orderNo).replace(/^#/, '')})` : '';
+    const lc = (s) => String(s == null ? '' : s).trim().toLowerCase();
+    const groups = new Map();
+    for (const li of lines) {
+      const title = lc(li.title || li.name);
+      const users = POS.filter((p) => comps[p + 'Nipples'] && lc(comps[p + 'Nipples'].title) === title);
+      if (!users.length) continue; // not the nipple product of this build's recipe: not ours to judge
+      const named = nippleLineWheels(li);
+      const wheels = named.filter((p) => users.includes(p));
+      if (!wheels.length) continue;
+      const key = `${title}|${wheels.join('+')}`;
+      if (!groups.has(key)) groups.set(key, { title: String(li.title || li.name || '').trim(), wheels, lines: [] });
+      groups.get(key).lines.push(li);
+    }
+    const out = [];
+    for (const g of groups.values()) {
+      const counts = g.wheels.map((p) => spokeCountOf(buildRecipe, p));
+      if (counts.some((n) => !n)) continue; // no hole count for a wheel of this group: nothing to compare against
+      const expected = counts.reduce((a, b) => a + b, 0);
+      const have = g.lines.reduce((s, li) => s + (Math.floor(Number(li.quantity)) || 0), 0);
+      const priced = g.lines.filter((li) => Number.isFinite(Number(li.price)) && Number(li.price) > 0 && (Number(li.quantity) || 0) > 0);
+      const unit = priced.length ? priced.reduce((s, li) => s + Number(li.price) * Number(li.quantity), 0) / priced.reduce((s, li) => s + Number(li.quantity), 0) : null;
+      const where = g.wheels.length === 2 ? 'front and rear wheels' : `${g.wheels[0]} wheel`;
+      const need = g.wheels.length === 2 ? `${counts[0]} front + ${counts[1]} rear = ${plural(expected, 'nipple')}` : `${counts[0]} ${g.wheels[0]} nipples`;
+      const colours = [...new Set(g.lines.map((li) => nippleColorOfLine(li)))].join(', ');
+      const base = `${g.title} (${colours}), ${where}: the build needs ${need} but the nipple line${g.lines.length === 1 ? '' : 's'} ${g.lines.length === 1 ? 'has quantity' : 'add up to'} ${have}`;
+      if (have !== expected) {
+        const diff = Math.abs(expected - have);
+        const sum = unit != null ? ` (${diff} x ${money(unit)} before any discount)` : '';
+        if (have < expected) out.push(`NIPPLE LINE QUANTITY TOO LOW${tag}: ${base}, so ${plural(diff, 'nipple')} ${diff === 1 ? 'is' : 'are'} missing${unit != null ? ` and the order is under-charged by about ${money(diff * unit)}${sum}` : ''}. Ask the customer for the difference or cancel before building`);
+        else out.push(`NIPPLE LINE QUANTITY TOO HIGH${tag}: ${base}, so ${plural(diff, 'nipple')} ${diff === 1 ? 'is' : 'are'} charged that the build does not use${unit != null ? ` and the order is over-charged by about ${money(diff * unit)}${sum}` : ''}. Check the order and refund the difference if it is a mistake`);
+        continue;
+      }
+      // the total is right: the colours per line must equal the colours of the build (solid wheel: its colour x the hole count; mixed wheel: the Studio's colour counts)
+      const want = new Map(); let known = true;
+      g.wheels.forEach((p, i) => {
+        const half = counts[i] / 2;
+        const info = nippleInfoFor(buildRecipe, p, { drive: { n: half }, rotor: { n: half } }, null);
+        if (info.nipples) info.nipples.counts.all.forEach((c) => want.set(lc(c.color), (want.get(lc(c.color)) || 0) + c.n));
+        else { const cart = cartNippleOf(buildRecipe, p); if (cart && cart.color) want.set(lc(cart.color), (want.get(lc(cart.color)) || 0) + counts[i]); else known = false; }
+      });
+      if (!known) continue;
+      const got = new Map();
+      for (const li of g.lines) got.set(lc(nippleColorOfLine(li)), (got.get(lc(nippleColorOfLine(li))) || 0) + (Math.floor(Number(li.quantity)) || 0));
+      const names = new Map([...g.lines.map((li) => [lc(nippleColorOfLine(li)), nippleColorOfLine(li)])]);
+      const bad = [...new Set([...want.keys(), ...got.keys()])].filter((k) => (want.get(k) || 0) !== (got.get(k) || 0));
+      if (bad.length) {
+        const fmt = (m) => [...m.entries()].filter(([, n]) => n > 0).map(([k, n]) => `${names.get(k) || k.replace(/^./, (c) => c.toUpperCase())} x${n}`).join(', ');
+        out.push(`NIPPLE LINE COLORS DO NOT MATCH THE BUILD${tag}: ${g.title}, ${where}: the build uses ${fmt(want)} but the nipple lines are ${fmt(got)} (the stock deducted is by line). Check the nipple lines by hand`);
+      }
+    }
+    return out;
+  } catch (error) {
+    console.error('NIPPLE-LINE-NOTICE: could not read the nipple lines:', error);
+    return ["Nipple line check: this order's nipple lines could not be read, so the nipple line quantities were not checked. Check them by hand"];
   }
 }
