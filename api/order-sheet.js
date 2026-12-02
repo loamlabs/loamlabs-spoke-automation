@@ -5,7 +5,7 @@
 //   200 { ok: true, source: 'saved' | 'recalculated', sheet: { ... } }   (see _lib/order-sheet.js and agent-prompts/AGENT_BACKEND1_ORDER_SHEET_PR1_REPORT.md for the format)
 //       source 'saved': the copy the webhook saved when it processed the order (sheet.calculation.mode 'as-sent', plus savedAt); no Shopify call is made.
 //       source 'recalculated': no saved copy (older order, or nothing saved yet): rebuilt now and labelled so (sheet.calculation.mode 'recalculated'); saved: { status: 'none' | 'error' | 'not-configured' } says why.
-//   Every 200 also carries orderListStatus: 'present' (sheet.orderList is the I9 order list) | 'not-applicable' (Standard build: no I9 list, orderList is null) | 'not-saved' (a saved copy from before the list was
+//   Every 200 also carries orderListStatus: 'present' (sheet.orderList is the I9 order list) | 'not-applicable' (Standard build without an I9 hub or rim: no I9 list, orderList is null; a Standard build WITH one has the "I9 PARTS TO ORDER" list, orderList.scope 'parts') | 'not-saved' (a saved copy from before the list was
 //   added: ask again with &fresh=1 for the recalculated list) | 'error' (the list could not be built; sheet.orderListNote says why).
 //   Optional &fresh=1 skips the saved copy and answers recalculated (labelled so), e.g. to show the recalculated I9 list next to a saved sheet that has none.
 //   400 { ok: false, error: 'BAD_ORDER_NUMBER' }      401 { ok: false, error: 'UNAUTHORIZED' }     404 { ok: false, error: 'ORDER_NOT_FOUND' }
@@ -17,13 +17,17 @@
 import { secretMatches, SECRET_HEADER, parseOrderNumber, sheetForOrder } from '../_lib/order-sheet-api.js';
 import { OrderSheetError } from '../_lib/order-sheet.js';
 import { loadSavedSheet } from '../_lib/order-sheet-store.js';
+import { sheetWheelLooksI9 } from '../_lib/i9-order-list.js';
 import { runCalculationEngine } from './index.js'; // the Standard length calculation (pure); nothing else of the webhook is used
 
 export const config = { maxDuration: 30 };
 
 // a sheet saved before the order list existed has no orderList and no status: that is 'not-saved' for a System order, 'not-applicable' for a Standard one
+// A Standard sheet saved before Standard orders got the "I9 PARTS TO ORDER" list (Dec 2026) says 'not-applicable' (or nothing) although it has an I9 hub or rim: that is 'not-saved' too
+// (ask again with &fresh=1). Told apart by the titles the saved wheels keep; the saved row itself is returned unchanged.
 export function orderListStatusOf(sheet) {
   if (!sheet || typeof sheet !== 'object') return 'not-saved';
+  if (sheet.kind === 'standard' && !sheet.orderList && (sheet.orderListStatus == null || sheet.orderListStatus === 'not-applicable') && Array.isArray(sheet.wheels) && sheet.wheels.some(sheetWheelLooksI9)) return 'not-saved';
   if (typeof sheet.orderListStatus === 'string') return sheet.orderListStatus;
   if (sheet.kind === 'standard') return 'not-applicable';
   return sheet.orderList ? 'present' : 'not-saved';

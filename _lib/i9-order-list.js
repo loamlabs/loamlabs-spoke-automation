@@ -10,9 +10,13 @@
 // Spokes: per wheel, per side, per color: the counts of the build (the same numbers as the order note), the length the note prints for that side (rotor = left, drive = right),
 // +1 spare per side in the BASE color (a one-color wheel: its color). Matching to the B2B list: the snapshot _lib/i9-b2b-spokes.json (scripts/generate-i9-b2b-spokes.mjs, from Jerry's
 // weekly saved file). Exact length (SKU inches rounded to the mm, never a nearby length), STANDARD gauge only (see findDealerSpoke), exact color name. Anything else goes to block C.
+//
+// I9 PARTS TO ORDER (scope 'parts', Dec 2026): a STANDARD order with an Industry Nine hub or an I9-family rim (Industry Nine or We Are One) gets the same list object with only
+// blocks D (hubs) and E (rims): no pre-built check, no spokes (Standard builds use Sapim / Berd / Alpina spokes, not I9's). Order sheet only: no email, no order note.
 import SNAPSHOT from './i9-b2b-spokes.json' with { type: 'json' };
-import { clip, MAX_NAME_CHARS } from './system-build.js';
+import { clip, MAX_NAME_CHARS, MAX_TITLE_CHARS, rimTitleOf, spokeCountOf } from './system-build.js';
 import { checkBeforeBuildingLines } from './rim-length-estimate.js';
+import { chartLengthsForRim } from './i9-system-chart.js';
 
 export const I9_CART_BASE = 'https://b2b.industrynine.com/cart/';
 export const SPARES_PER_SIDE = 1;
@@ -60,7 +64,8 @@ const stockNote = (row, date) => (row && row.available === false ? ` (listed as 
  * @param {{ wheels: object[], lengthsByPos: object, orderNumber: string|number, recipe?: object, snapshot?: object }} o  wheels = systemWheels() output; lengthsByPos = the report's lengths per wheel
  * @returns {{ text: string, html: string, linkUrl: string|null, link: Array<{variantId:number, qty:number, mm:number, color:string, available:boolean}>, linkAdds: string, totals: object, thomasText: string|null, blocks: object }}
  */
-export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {}, snapshot = SNAPSHOT }) {
+export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {}, snapshot = SNAPSHOT, scope = 'system' }) {
+  if (scope === 'parts') return buildI9PartsList({ wheels, orderNumber }); // Standard orders: hubs and rims only (wheels = i9PartsWheels() output); the System path below is untouched
   const date = snapshot.source.date;
   const linkMap = new Map();   // variantId -> { variantId, qty, spares, mm, color, row }
   const cMap = new Map();      // mm -> Map(color -> qty)
@@ -201,6 +206,97 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
     blocks: { solid: solid.map((w) => w.position), dealerSides: bRows.length, otherSides: cRows.length, noLength: noLen.length },
     sections
   };
+}
+
+/* ------------------------------------------------------------------ I9 PARTS TO ORDER (Standard orders) */
+
+export const PARTS_LIST_TITLE = 'I9 PARTS TO ORDER';
+const HUB_VENDOR = /^industry nine$/i, RIM_VENDOR = /^(industry nine|we are one)$/i;      // the store's vendor names (I9 aluminium rims: Industry Nine; I9 carbon rims: We Are One)
+const HUB_TITLE = /^industry nine\b/i, RIM_TITLE = /^(industry nine|we are one)\b/i;      // fallback when the build's component has no vendor
+
+/**
+ * Is this build component an I9-family part? The build's own component data (the same object the System list reads): its `vendor` first; with no vendor, the start of its title.
+ * Generic "Your Own ..." parts (vendor "Your Own Component") and virtual components are never I9 parts.
+ * @param {object} comp  recipe.components.<pos>Hub / <pos>Rim
+ * @param {'hub'|'rim'} kind
+ * @returns {{ i9: boolean, by: 'vendor'|'title'|'generic own part'|null }}
+ */
+export function i9FamilyPart(comp, kind) {
+  if (!comp || typeof comp !== 'object' || Array.isArray(comp) || comp.isVirtual) return { i9: false, by: null };
+  const vendor = typeof comp.vendor === 'string' ? comp.vendor.trim() : '', title = typeof comp.title === 'string' ? comp.title.trim() : '';
+  if (/your own/i.test(`${title} ${vendor}`)) return { i9: false, by: 'generic own part' };
+  if (vendor) return { i9: (kind === 'hub' ? HUB_VENDOR : RIM_VENDOR).test(vendor), by: 'vendor' };
+  return { i9: (kind === 'hub' ? HUB_TITLE : RIM_TITLE).test(title), by: 'title' };
+}
+
+/**
+ * The wheels of a Standard build that have an I9 hub or an I9-family rim, front then rear, from the build's components only (a wheel without a spoke product counts too).
+ * hub: title, variant title, driver of a rear hub (the same fields the Standard email uses: the hub's spec_freehub, else the build's freehubType).
+ * rim: the title the System list prints, the hole count, and the I9 code when the rim variant has its OWN row in I9's chart (not an estimated or borrowed row: those name another rim).
+ * supplied: the customer-supplied flags of the build (component.supplied or recipe.customerSupplied.<pos>), as the System list reads them.
+ * @returns {Array<{ position: string, hub: object|null, rim: object|null }>}
+ */
+export function i9PartsWheels(recipe) {
+  const comps = (recipe && recipe.components) || {};
+  const bt = recipe && recipe.buildType;
+  const positions = bt === 'Front' ? ['front'] : bt === 'Rear' ? ['rear'] : ['front', 'rear'];
+  const flags = (pos) => (recipe && recipe.customerSupplied && recipe.customerSupplied[pos]) || {};
+  const out = [];
+  for (const pos of positions) {
+    const hub = comps[pos + 'Hub'], rim = comps[pos + 'Rim'];
+    const h = i9FamilyPart(hub, 'hub'), r = i9FamilyPart(rim, 'rim');
+    if (!h.i9 && !r.i9) continue;
+    let hubOut = null, rimOut = null;
+    if (h.i9) {
+      const fh = pos === 'rear' ? (hub.spec_freehub || (recipe.specs && recipe.specs.freehubType)) : null;
+      hubOut = { title: clip(hub.title || 'n/a', MAX_TITLE_CHARS), variantTitle: hub.variantTitle ? clip(hub.variantTitle, MAX_TITLE_CHARS) : null, freehub: fh ? clip(fh, MAX_NAME_CHARS) : null,
+        supplied: hub.supplied === true || flags(pos).hub === true, detectedBy: h.by };
+    }
+    if (r.i9) {
+      const total = spokeCountOf(recipe, pos) || parseInt(String(rim.spokeCount || rim.spec_spoke_count || '').replace(/\D/g, ''), 10) || null;
+      const hit = rim.variantId ? chartLengthsForRim(rim.variantId) : null;
+      const i9Code = hit && !hit.estimated && !hit.borrowed && hit.row && hit.row.partNumber ? hit.row.partNumber : null;
+      rimOut = { title: rimTitleOf(rim), total, i9Code, supplied: rim.supplied === true || flags(pos).rim === true, detectedBy: r.by };
+    }
+    out.push({ position: pos, hub: hubOut, rim: rimOut });
+  }
+  return out;
+}
+
+/** A wheel of a SAVED Standard sheet (which keeps titles, not vendors) that has an I9 hub or I9-family rim by its title. Used only to label old saved rows. */
+export function sheetWheelLooksI9(w) {
+  return !!w && typeof w === 'object' && (HUB_TITLE.test(String(w.hubTitle || '')) || RIM_TITLE.test(String(w.rimTitle || '')));
+}
+
+// The list of a Standard order: blocks D and E only, in the System list's words. Same return shape as the System list (empty spoke parts).
+function buildI9PartsList({ wheels, orderNumber }) {
+  const L = [];
+  L.push(`${PARTS_LIST_TITLE}  -  order #${orderNumber}`);
+  L.push('');
+  L.push('D. HUBS (from I9)');
+  const hubWheels = wheels.filter((w) => w.hub);
+  if (!hubWheels.length) L.push('   no I9 hub on this order');
+  for (const w of hubWheels) L.push(`   ${cap(w.position)}: ${w.hub.supplied ? 'customer-supplied' : `${w.hub.title}${w.hub.variantTitle ? ` (${w.hub.variantTitle})` : ''}${w.position === 'rear' && w.hub.freehub ? `, driver ${w.hub.freehub}` : ''}`}`);
+  L.push('');
+  L.push('E. RIMS (from I9)');
+  const rimWheels = wheels.filter((w) => w.rim);
+  if (!rimWheels.length) L.push('   no I9 rim on this order');
+  for (const w of rimWheels) L.push(`   ${cap(w.position)}: ${w.rim.supplied ? 'customer-supplied' : `${w.rim.title}${w.rim.total ? `, ${w.rim.total}h` : ''}${w.rim.i9Code ? `  (I9 code ${w.rim.i9Code})` : ''}`}`);
+  const text = L.join('\n') + '\n';
+  const block = (letter) => { const start = L.findIndex((x) => x.startsWith(`${letter}. `)); if (start < 0) return []; let end = L.findIndex((x, i) => i > start && /^[A-E]\. /.test(x)); if (end < 0) end = L.length; const out = L.slice(start, end); while (out.length && out[out.length - 1] === '') out.pop(); return out; };
+  const perWheel = (line) => { const m = /^\s{3}([A-Za-z]+): (.*)$/.exec(line); return m ? { position: m[1].toLowerCase(), text: m[2] } : null; };
+  const sections = {
+    prebuilt: { lines: [], none: true, wheels: [] },
+    dealerSpokes: { lines: [], sides: [], noLength: [], cartLink: null },
+    orderByEmail: { lines: [], to: 'Thomas Ward', sides: [], message: null },
+    hubs: { lines: block('D'), wheels: block('D').slice(1).map(perWheel).filter(Boolean).map((x) => ({ ...x, customerSupplied: x.text === 'customer-supplied' })) },
+    rims: { lines: block('E'), wheels: block('E').slice(1).map(perWheel).filter(Boolean).map((x) => { const m = /\(I9 code (TR\d+)\)/.exec(x.text); return { ...x, customerSupplied: x.text === 'customer-supplied', i9Code: m ? m[1] : null }; }) }
+  };
+  const html = `
+                <div class="wheel-section">
+                    <pre style="font-family:Consolas,Menlo,monospace;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-all;background:#f4f4f7;padding:12px;border-radius:5px;margin:0">${L.map(esc).join('\n')}</pre>
+                </div>`;
+  return { text, html, linkUrl: null, link: [], linkAdds: null, totals: { spokes: 0, spares: 0 }, thomasText: null, snapshotDate: null, blocks: { solid: [], dealerSides: 0, otherSides: 0, noLength: 0 }, sections, scope: 'parts' };
 }
 
 /** Parses a cart link back into [{ variantId, qty }] (tests, and a sanity check for anyone who wants one). */

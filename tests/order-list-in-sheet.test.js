@@ -34,7 +34,7 @@ test('#1466: orderList carries the email\'s text exactly, the plain cart link, t
   assert.equal(s.sheetVersion, ORDER_SHEET_VERSION); assert.equal(ORDER_SHEET_VERSION, 3);
   assert.equal(s.orderListStatus, 'present'); assert.equal(s.orderListNote, null);
   const L = s.orderList;
-  assert.deepEqual(Object.keys(L), ['version', 'orderNumber', 'snapshotDate', 'text', 'cartLink', 'cartLinkAdds', 'orderByEmailText', 'sections']);
+  assert.deepEqual(Object.keys(L), ['version', 'orderNumber', 'snapshotDate', 'text', 'cartLink', 'cartLinkAdds', 'orderByEmailText', 'sections', 'scope']); assert.equal(L.scope, 'system');
   assert.deepEqual([L.version, L.orderNumber, L.snapshotDate], [1, '1466', '2026-11-08']);
   assert.equal(L.text, report.i9OrderList.text, 'the text is what the email prints, character for character');
   assert.equal(L.cartLink, 'https://b2b.industrynine.com/cart/43663812755591:9,43663812821127:8,43663819047047:9,43663819112583:8');
@@ -133,9 +133,11 @@ test('every System sample: the text equals the email\'s list, the sections agree
   }
 });
 
-test('Standard orders: orderList is null with the plain status "not-applicable" and a note (never an error); there is no i9OrderList field', () => {
+test('Standard orders without an I9 hub or rim: orderList is null with the plain status "not-applicable" and a note (never an error); there is no i9OrderList field', () => {
+  // (Dec 2026: a Standard order WITH an I9 hub or I9-family rim has the "I9 PARTS TO ORDER" list, tests/i9-parts-list-standard.test.js; the classic sample steel-jbend-wheelset has I9 hubs and
+  // We Are One rims, so it moved there; this keeps a keyed sample and a classic sample without I9 parts)
   const keyed = clone(STANDARD_STUDIO_SAMPLES['std-nip-both-wheels-painted-both-fees']);
-  const classic = loadSample('standard', 'steel-jbend-wheelset');
+  const classic = loadSample('standard', 'rimbrake-front-own-rear-hub');
   for (const [o, cd] of [[keyed, metaOf(keyed)], [classic, null]]) {
     const rec = findStandardStudioRecipe(o) ? findStandardStudioRecipe(o).recipe : JSON.parse(o.line_items.flatMap((l) => l.properties || []).find((p) => p.name === '_build').value);
     const buildReport = runCalculationEngine(rec, cd || new Map(Object.entries(JSON.parse(fs.readFileSync(path.join(here, '..', 'samples', 'standard', 'mock-shopify.json'), 'utf8')).metafields)));
