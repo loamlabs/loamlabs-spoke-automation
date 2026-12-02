@@ -270,18 +270,18 @@ export function sheetWheelLooksI9(w) {
 
 // The list of a Standard order: blocks D and E only, in the System list's words. Same return shape as the System list (empty spoke parts).
 function buildI9PartsList({ wheels, orderNumber }) {
+  // a wheel without an I9 hub (rim) gets no line, and a block with no line at all is left out (no "none" lines)
   const L = [];
   L.push(`${PARTS_LIST_TITLE}  -  order #${orderNumber}`);
-  L.push('');
-  L.push('D. HUBS (from I9)');
-  const hubWheels = wheels.filter((w) => w.hub);
-  if (!hubWheels.length) L.push('   no I9 hub on this order');
-  for (const w of hubWheels) L.push(`   ${cap(w.position)}: ${w.hub.supplied ? 'customer-supplied' : `${w.hub.title}${w.hub.variantTitle ? ` (${w.hub.variantTitle})` : ''}${w.position === 'rear' && w.hub.freehub ? `, driver ${w.hub.freehub}` : ''}`}`);
-  L.push('');
-  L.push('E. RIMS (from I9)');
-  const rimWheels = wheels.filter((w) => w.rim);
-  if (!rimWheels.length) L.push('   no I9 rim on this order');
-  for (const w of rimWheels) L.push(`   ${cap(w.position)}: ${w.rim.supplied ? 'customer-supplied' : `${w.rim.title}${w.rim.total ? `, ${w.rim.total}h` : ''}${w.rim.i9Code ? `  (I9 code ${w.rim.i9Code})` : ''}`}`);
+  const hubWheels = wheels.filter((w) => w.hub), rimWheels = wheels.filter((w) => w.rim);
+  if (hubWheels.length) {
+    L.push('', 'D. HUBS (from I9)');
+    for (const w of hubWheels) L.push(`   ${cap(w.position)}: ${w.hub.supplied ? 'customer-supplied' : `${w.hub.title}${w.hub.variantTitle ? ` (${w.hub.variantTitle})` : ''}${w.position === 'rear' && w.hub.freehub ? `, driver ${w.hub.freehub}` : ''}`}`);
+  }
+  if (rimWheels.length) {
+    L.push('', 'E. RIMS (from I9)');
+    for (const w of rimWheels) L.push(`   ${cap(w.position)}: ${w.rim.supplied ? 'customer-supplied' : `${w.rim.title}${w.rim.total ? `, ${w.rim.total}h` : ''}${w.rim.i9Code ? `  (I9 code ${w.rim.i9Code})` : ''}`}`);
+  }
   const text = L.join('\n') + '\n';
   const block = (letter) => { const start = L.findIndex((x) => x.startsWith(`${letter}. `)); if (start < 0) return []; let end = L.findIndex((x, i) => i > start && /^[A-E]\. /.test(x)); if (end < 0) end = L.length; const out = L.slice(start, end); while (out.length && out[out.length - 1] === '') out.pop(); return out; };
   const perWheel = (line) => { const m = /^\s{3}([A-Za-z]+): (.*)$/.exec(line); return m ? { position: m[1].toLowerCase(), text: m[2] } : null; };

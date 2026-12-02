@@ -59,11 +59,8 @@ test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: t
     'D. HUBS (from I9)',
     '   Front: Industry Nine Hydra2 Front Hub - 6-Bolt (32h / Silver / 15x110mm)',
     '   Rear: Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm (Boost)), driver XD',
-    '',
-    'E. RIMS (from I9)',
-    '   no I9 rim on this order',
     ''
-  ].join('\n'));
+  ].join('\n'), 'no rim block: no wheel has an I9 rim');
   assert.deepEqual(Object.keys(L.sections), ['prebuilt', 'dealerSpokes', 'orderByEmail', 'hubs', 'rims'], 'the same section names as the System list');
   assert.deepEqual(L.sections.prebuilt, { lines: [], none: true, wheels: [] });
   assert.deepEqual(L.sections.dealerSpokes, { lines: [], sides: [], noLength: [], cartLink: null });
@@ -72,7 +69,7 @@ test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: t
     { position: 'front', text: 'Industry Nine Hydra2 Front Hub - 6-Bolt (32h / Silver / 15x110mm)', customerSupplied: false },
     { position: 'rear', text: 'Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm (Boost)), driver XD', customerSupplied: false }
   ]);
-  assert.deepEqual(L.sections.rims, { lines: ['E. RIMS (from I9)', '   no I9 rim on this order'], wheels: [] });
+  assert.deepEqual(L.sections.rims, { lines: [], wheels: [] });
   assert.ok([...L.sections.hubs.lines, ...L.sections.rims.lines].every((x) => L.text.includes(x)), 'the section lines are lines of the text');
   assert.equal(/spoke|nipple/i.test(L.text), false, 'no spoke or nipple word in the parts list');
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s, 'plain JSON');
@@ -88,11 +85,12 @@ test('Standard: I9 hub + We Are One rim (with its I9 code) on the front, a non-I
   assert.equal(/Hope|Reserve|Rear:/.test(L.text), false, 'the non-I9 wheel prints nothing (not even "none")');
 });
 
-test('Standard with an I9 aluminium rim only (Hope hubs): one rim line per wheel with the I9 code, and the hub block says there is no I9 hub', () => {
+test('Standard with an I9 aluminium rim only (Hope hubs): one rim line per wheel with the I9 code, and no hub block', () => {
   const o = standardOrder(99003, (r) => { r.components.frontRim = clone(I9_ALU_TRIAD); r.components.rearRim = clone(I9_ALU_TRIAD); });
   const s = sheetOf(o), L = s.orderList;
   assert.equal(s.orderListStatus, 'present'); assert.equal(L.scope, 'parts');
-  assert.deepEqual(L.sections.hubs, { lines: ['D. HUBS (from I9)', '   no I9 hub on this order'], wheels: [] });
+  assert.deepEqual(L.sections.hubs, { lines: [], wheels: [] }); assert.equal(L.text.includes('D. HUBS'), false);
+  assert.ok(L.text.startsWith('I9 PARTS TO ORDER  -  order #99003\n\nE. RIMS (from I9)\n'));
   assert.deepEqual(L.sections.rims.wheels.map((w) => [w.position, w.i9Code, w.text]), [
     ['front', 'TR251', 'Industry Nine Triad Alloy Rim (Enduro) - 29", 32h  (I9 code TR251)'],
     ['rear', 'TR251', 'Industry Nine Triad Alloy Rim (Enduro) - 29", 32h  (I9 code TR251)']
