@@ -155,14 +155,21 @@ function paintHtml(plans) {
 
 // NIPPLE-REPORT: "Nipples to pull" for the builder: accent-color nipples are not a cart line, so the order does not deduct them. One block per order, wheels with mixed nipples only.
 function pullHtml(wheels) {
-  const list = wheels.filter((w) => w.nipples);
-  if (!list.length) return '';
+  const list = wheels.filter((w) => w.nipples && !w.nipples.perCount);
+  const used = wheels.filter((w) => w.nipples && w.nipples.perCount); // NIPPLE-PER-COUNT: per-nipple order lines, every colour is deducted by its own line
+  const usedHtml = used.length ? `
+        <div class="wheel-section">
+            <h3>NIPPLES USED (for the builder, not in the customer email)</h3>
+            <p>Each nipple color has its own order line with the real count, so the order deducts every nipple it lists. Nothing to pull or put back.</p>
+            ${used.map((w) => { const p = pullLineParts(w.nipples, TIMES_HTML); return `<p style="margin:4px 0;"><strong>${esc(p.where)}:</strong> ${escKeepTimes(p.rest)}</p>`; }).join('')}
+        </div>` : '';
+  if (!list.length) return usedHtml;
   return `
         <div class="wheel-section">
             <h3>NIPPLES TO PULL (for the builder, not in the customer email)</h3>
             <p>The order deducts only the nipple color in the cart line, and a full wheel of it. Every other nipple color below is not deducted: pull it from stock by hand, and put back the same number of cart-line-color nipples. No stock number was changed.</p>
             ${list.map((w) => { const p = pullLineParts(w.nipples, TIMES_HTML); return `<p style="margin:4px 0;"><strong>${esc(p.where)}:</strong> ${escKeepTimes(p.rest)}</p>`; }).join('')}
-        </div>`;
+        </div>${usedHtml}`;
 }
 
 function noteTextFor(wheels, plans, imageErrors) {
@@ -187,9 +194,13 @@ function noteTextFor(wheels, plans, imageErrors) {
       note += `  ${paintTotalText(p)}\n`;
     });
   }
-  if (wheels.some((w) => w.nipples)) { // NIPPLE-REPORT
+  if (wheels.some((w) => w.nipples && !w.nipples.perCount)) { // NIPPLE-REPORT
     note += 'NIPPLES TO PULL (the order deducts a full wheel of the nipple color in the cart line only; pull every other color by hand and put back the same number of cart-line-color nipples):\n';
-    wheels.filter((w) => w.nipples).forEach((w) => { const p = pullLineParts(w.nipples); note += `  ${p.where}: ${p.rest}\n`; });
+    wheels.filter((w) => w.nipples && !w.nipples.perCount).forEach((w) => { const p = pullLineParts(w.nipples); note += `  ${p.where}: ${p.rest}\n`; });
+  }
+  if (wheels.some((w) => w.nipples && w.nipples.perCount)) { // NIPPLE-PER-COUNT
+    note += 'NIPPLES USED (each nipple color has its own order line with the real count; nothing to pull or put back):\n';
+    wheels.filter((w) => w.nipples && w.nipples.perCount).forEach((w) => { const p = pullLineParts(w.nipples); note += `  ${p.where}: ${p.rest}\n`; });
   }
   if (imageErrors.length) note += `IMAGES:\n- ${imageErrors.join('\n- ')}\n`;
   return note;
