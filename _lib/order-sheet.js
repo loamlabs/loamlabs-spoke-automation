@@ -1,6 +1,6 @@
 // _lib/order-sheet.js
 // ORDER-SHEET: the "order sheet" of a builder order as ONE plain JSON object: wheels, lengths per side with their source, the numbered per-spoke list, the high / low tension
-// lists, warnings and ORDER-CHECK flags, customer-supplied parts, the I9 order list (System only) and everything needed to redraw the spoke maps. No images in here.
+// lists, warnings and ORDER-CHECK flags, customer-supplied parts, the I9 order list (System; for Standard orders with I9 hubs / rims the "I9 PARTS TO ORDER" list) and everything needed to redraw the spoke maps. No images in here.
 //
 //   const sheet = buildOrderSheet({ orderData, componentData, buildReport });
 //
@@ -17,7 +17,7 @@ import { lengthsFor, imageSpecsFor, highSideOf, lowSideOf } from './system-repor
 import { calculateSystemSpokeLengths } from './system-lengths.js';
 import { suppliedSummary, PARTS_MUST_ARRIVE } from './own-parts.js';
 import { extraBuildNotice } from './order-lines.js';
-import { buildI9OrderList } from './i9-order-list.js';
+import { buildI9OrderList, i9PartsWheels } from './i9-order-list.js';
 import { geometry } from './studio-geometry.js';
 import { numberSpokes, numberingFor } from './spoke-numbering.js';
 import { checkBeforeBuildingLines } from './rim-length-estimate.js';
@@ -129,7 +129,8 @@ export function buildOrderSheet(o) {
     numbering: { version: numbering.version, status: numbering.status, label: numbering.label, rule: numbering.rule },
     numberingVersion: numbering.version, calculatedAt,
     wheels: [], warnings: [], orderChecks: [], customerSupplied: null,
-    // the I9 order list as the System email prints it (structured sections A to E + the email's own text); null with a plain status for Standard builds (not an error)
+    // the I9 order list as the System email prints it (structured sections A to E + the email's own text, scope 'system'); for a Standard build with an I9 hub or I9-family rim the
+    // "I9 PARTS TO ORDER" list (hubs and rims only, scope 'parts', sheet only); null with a plain status for any other Standard build (not an error)
     orderList: null, orderListStatus: 'not-applicable', orderListNote: 'Standard builds have no I9 order list.'
   };
   const check = extraBuildNotice(orderData, buildLine);
@@ -156,7 +157,8 @@ export function buildOrderSheet(o) {
         cartLink: i9.linkUrl || null,                   // the plain cart link
         cartLinkAdds: i9.linkAdds || null,              // "THE LINK ADDS" summary
         orderByEmailText: i9.thomasText || null,        // the ready-to-send text for Thomas Ward
-        sections: JSON.parse(JSON.stringify(i9.sections))
+        sections: JSON.parse(JSON.stringify(i9.sections)),
+        scope: 'system'                                 // added Dec 2026; a saved row without it is a System list
       };
       sheet.orderListStatus = 'present'; sheet.orderListNote = null;
     } catch (e) { sheet.orderListStatus = 'error'; sheet.orderListNote = `The I9 order list could not be built (${str(e && e.message, 200)}).`; }
@@ -198,6 +200,23 @@ export function buildOrderSheet(o) {
     }
     if (!sheet.wheels.length) sheet.warnings.push('No wheel was calculated for this order, so there are no lengths on the sheet.');
     if (report && Array.isArray(report.errors)) sheet.warnings.push(...report.errors.map((t) => str(t, 600)));
+  }
+  if (!sys) {
+    // I9 PARTS TO ORDER: a Standard order (with or without the Studio key) that has an I9 hub or an I9-family rim on any wheel. Built from the build's components only, so it does not
+    // depend on the length calculation. The sheet only: the Standard email and order note do not change.
+    const parts = i9PartsWheels(recipe);
+    if (parts.length) {
+      try {
+        const i9 = buildI9OrderList({ scope: 'parts', wheels: parts, orderNumber: orderNumber != null ? orderNumber : 'n/a' });
+        sheet.orderList = {
+          version: 1, orderNumber: orderNumber != null ? String(orderNumber) : null, snapshotDate: null,
+          text: i9.text, cartLink: null, cartLinkAdds: null, orderByEmailText: null,
+          sections: JSON.parse(JSON.stringify(i9.sections)),
+          scope: 'parts'
+        };
+        sheet.orderListStatus = 'present'; sheet.orderListNote = null;
+      } catch (e) { sheet.orderListStatus = 'error'; sheet.orderListNote = `The I9 parts list could not be built (${str(e && e.message, 200)}).`; }
+    }
   }
   sheet.warnings.push(...sheet.wheels.flatMap((w) => w.warnings));
   return sheet;

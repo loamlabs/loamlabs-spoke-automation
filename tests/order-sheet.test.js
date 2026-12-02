@@ -99,10 +99,13 @@ test('every System sample: the lengths, counts and spoke totals equal what the e
   }
 });
 
+// the keyed Standard samples whose rims are We Are One (I9-family): they carry the "I9 PARTS TO ORDER" list (scope 'parts'); every other one has none
+const WAO_RIM_SAMPLES = new Set(['std-steel-wheelset-solid', 'std-steel-front-32h-3cross-two-colors', 'std-steel-rear-36h-3cross-custom', 'std-steel-front-28h-3cross-custom']);
+
 test('every keyed Standard sample: counts equal the Standard email, lengths equal the engine (the numbers the Standard email and note print)', async () => {
   for (const [name, sample] of Object.entries(STANDARD_STUDIO_SAMPLES)) {
     const o = clone(sample), { sheet, buildReport, componentData, recipe } = standardSheet(o);
-    assert.equal(sheet.kind, 'standard', name); assert.equal(sheet.studio, true, name); assert.equal(sheet.orderList, null, name); assert.equal('i9OrderList' in sheet, false, name);
+    assert.equal(sheet.kind, 'standard', name); assert.equal(sheet.studio, true, name); assert.equal(sheet.orderList ? sheet.orderList.scope : null, WAO_RIM_SAMPLES.has(name) ? 'parts' : null, name); // Dec 2026: the samples with We Are One rims get the I9 parts list assert.equal('i9OrderList' in sheet, false, name);
     const extra = await buildStandardAdditions({ recipe, orderData: o, componentData, buildReport, renderPng: png });
     assert.equal(sheet.wheels.length, extra.wheels.length, name);
     for (const ew of extra.wheels) {
