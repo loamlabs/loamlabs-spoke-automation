@@ -211,6 +211,7 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
 /* ------------------------------------------------------------------ I9 PARTS TO ORDER (Standard orders) */
 
 export const PARTS_LIST_TITLE = 'I9 PARTS TO ORDER';
+export const I9_SPOKES_WARNING = 'Order has I9 SYSTEM spokes - check by hand'; // Jerry's words, Dec 2
 const HUB_VENDOR = /^industry nine$/i, RIM_VENDOR = /^(industry nine|we are one)$/i;      // the store's vendor names (I9 aluminium rims: Industry Nine; I9 carbon rims: We Are One)
 const HUB_TITLE = /^industry nine\b/i, RIM_TITLE = /^(industry nine|we are one)\b/i;      // fallback when the build's component has no vendor
 
@@ -234,7 +235,9 @@ export function i9FamilyPart(comp, kind) {
  * hub: title, variant title, driver of a rear hub (the same fields the Standard email uses: the hub's spec_freehub, else the build's freehubType).
  * rim: the title the System list prints, the hole count, and the I9 code when the rim variant has its OWN row in I9's chart (not an estimated or borrowed row: those name another rim).
  * supplied: the customer-supplied flags of the build (component.supplied or recipe.customerSupplied.<pos>), as the System list reads them.
- * @returns {Array<{ position: string, hub: object|null, rim: object|null }>}
+ * A generic "Your Own Rim" on a wheel with an I9 hub is a rim line too (customer-supplied, Jerry Dec 2), so the list shows the rim was looked at.
+ * i9Spokes: the wheel's spoke product is an Industry Nine one ("Industry Nine SYSTEM Spokes"): the list gets a check-by-hand warning, never spoke lines (Jerry Dec 2).
+ * @returns {Array<{ position: string, hub: object|null, rim: object|null, i9Spokes: boolean }>}
  */
 export function i9PartsWheels(recipe) {
   const comps = (recipe && recipe.components) || {};
@@ -245,7 +248,8 @@ export function i9PartsWheels(recipe) {
   for (const pos of positions) {
     const hub = comps[pos + 'Hub'], rim = comps[pos + 'Rim'];
     const h = i9FamilyPart(hub, 'hub'), r = i9FamilyPart(rim, 'rim');
-    if (!h.i9 && !r.i9) continue;
+    const i9Spokes = i9FamilyPart(comps[pos + 'Spokes'], 'hub').i9; // the hub rule: vendor Industry Nine (title start without a vendor)
+    if (!h.i9 && !r.i9 && !i9Spokes) continue;
     let hubOut = null, rimOut = null;
     if (h.i9) {
       const fh = pos === 'rear' ? (hub.spec_freehub || (recipe.specs && recipe.specs.freehubType)) : null;
@@ -257,15 +261,17 @@ export function i9PartsWheels(recipe) {
       const hit = rim.variantId ? chartLengthsForRim(rim.variantId) : null;
       const i9Code = hit && !hit.estimated && !hit.borrowed && hit.row && hit.row.partNumber ? hit.row.partNumber : null;
       rimOut = { title: rimTitleOf(rim), total, i9Code, supplied: rim.supplied === true || flags(pos).rim === true, detectedBy: r.by };
+    } else if (h.i9 && r.by === 'generic own part') {
+      rimOut = { title: rimTitleOf(rim), total: null, i9Code: null, supplied: true, ownRim: true, detectedBy: r.by };
     }
-    out.push({ position: pos, hub: hubOut, rim: rimOut });
+    out.push({ position: pos, hub: hubOut, rim: rimOut, i9Spokes });
   }
   return out;
 }
 
 /** A wheel of a SAVED Standard sheet (which keeps titles, not vendors) that has an I9 hub or I9-family rim by its title. Used only to label old saved rows. */
 export function sheetWheelLooksI9(w) {
-  return !!w && typeof w === 'object' && (HUB_TITLE.test(String(w.hubTitle || '')) || RIM_TITLE.test(String(w.rimTitle || '')));
+  return !!w && typeof w === 'object' && (HUB_TITLE.test(String(w.hubTitle || '')) || RIM_TITLE.test(String(w.rimTitle || '')) || HUB_TITLE.test(String(w.spokeProduct || '')));
 }
 
 // The list of a Standard order: blocks D and E only, in the System list's words. Same return shape as the System list (empty spoke parts).
@@ -273,6 +279,8 @@ function buildI9PartsList({ wheels, orderNumber }) {
   // a wheel without an I9 hub (rim) gets no line, and a block with no line at all is left out (no "none" lines)
   const L = [];
   L.push(`${PARTS_LIST_TITLE}  -  order #${orderNumber}`);
+  const warnings = wheels.some((w) => w.i9Spokes) ? [I9_SPOKES_WARNING] : [];
+  L.push(...warnings); // right under the header, like the System list's check-before-building line
   const hubWheels = wheels.filter((w) => w.hub), rimWheels = wheels.filter((w) => w.rim);
   if (hubWheels.length) {
     L.push('', 'D. HUBS (from I9)');
@@ -296,7 +304,7 @@ function buildI9PartsList({ wheels, orderNumber }) {
                 <div class="wheel-section">
                     <pre style="font-family:Consolas,Menlo,monospace;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-all;background:#f4f4f7;padding:12px;border-radius:5px;margin:0">${L.map(esc).join('\n')}</pre>
                 </div>`;
-  return { text, html, linkUrl: null, link: [], linkAdds: null, totals: { spokes: 0, spares: 0 }, thomasText: null, snapshotDate: null, blocks: { solid: [], dealerSides: 0, otherSides: 0, noLength: 0 }, sections, scope: 'parts' };
+  return { text, html, linkUrl: null, link: [], linkAdds: null, totals: { spokes: 0, spares: 0 }, thomasText: null, snapshotDate: null, blocks: { solid: [], dealerSides: 0, otherSides: 0, noLength: 0 }, sections, warnings, scope: 'parts' };
 }
 
 /** Parses a cart link back into [{ variantId, qty }] (tests, and a sanity check for anyone who wants one). */
