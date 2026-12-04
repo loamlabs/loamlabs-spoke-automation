@@ -22,6 +22,7 @@ import { claimSystemOrder, releaseSystemOrder, noteShowsProcessed, STANDARD_REPO
 // Orders without the key take today's path unchanged.
 import { isStandardStudioRecipe } from '../_lib/standard-build.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
+import { linkMode as bundleLinkMode, handleBundleOrderCreate, handleBundleOrderCancelled, handleInventoryLevelUpdate } from '../_lib/bundle-stock.js'; // BUNDLE-STOCK-LINK
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
 
 // --- Vercel Config ---
@@ -1314,6 +1315,24 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
 }
 
 // --- MAIN HANDLER FUNCTION with Event Routing ---
+// BUNDLE-STOCK-LINK: runs one bundle-stock step with this file's Admin API helper; never throws (a failure is logged and the order path goes on).
+// Off unless env BUNDLE_STOCK_LINK is "dry-run" or "on" (see _lib/bundle-stock.js).
+function orderHasWheelBuild(orderData) {
+    return !!findSystemBuildRecipe(orderData) || (orderData.line_items || []).some((item) => item.properties?.some((p) => p.name === '_is_custom_wheel_build' && p.value === 'true'));
+}
+async function runBundleStock(what, step) {
+    const mode = bundleLinkMode();
+    if (mode === 'off') return null;
+    try {
+        const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID || await getPrimaryLocationId();
+        if (!locationId) { console.error(`BUNDLE-STOCK: ${what}: no location id; nothing done`); return null; }
+        return await step({ gql: shopifyAdminApiQuery, mode, locationId, log: console.log });
+    } catch (error) {
+        console.error(`BUNDLE-STOCK: ${what} failed (the nightly reconcile corrects bundle quantities):`, error);
+        return null;
+    }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -1338,11 +1357,16 @@ export default async function handler(req, res) {
     switch (eventTopic) {
         case 'orders/create':
             console.log(`Handling new order: #${orderData.order_number}`);
+            await runBundleStock('orders/create', (deps) => handleBundleOrderCreate(orderData, { ...deps, noteLines: !orderHasWheelBuild(orderData) })); // BUNDLE-STOCK-LINK (off by default)
             afterReply = await handleOrderCreate(orderData);
             break;
         case 'orders/cancelled':
             console.log(`Handling cancelled order: #${orderData.order_number}`);
             await handleOrderCancelled(orderData);
+            await runBundleStock('orders/cancelled', (deps) => handleBundleOrderCancelled(orderData, deps)); // BUNDLE-STOCK-LINK: after the build restock (that one rewrites the note)
+            break;
+        case 'inventory_levels/update': // BUNDLE-STOCK-LINK: a builder spoke length changed -> re-set its bundle quantities (bundle items are ignored)
+            await runBundleStock('inventory_levels/update', (deps) => handleInventoryLevelUpdate(orderData, deps));
             break;
         default:
             console.log(`Received unhandled event topic: ${eventTopic}`);
