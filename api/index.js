@@ -785,6 +785,17 @@ function adjustedActionsByWheel(note) {
     return out;
 }
 
+// RIM-ROW-OFFSET helpers. A run is the side's effective flange distance (hub flange to the rim's hole row, sideways) after the asymmetry and the row offset.
+export const ROW_OFFSET_MIN_RUN_MM = 5;
+export function rowOffsetText(v) {
+    return `${Number(v).toFixed(1)} mm (${v > 0 ? "each side's spokes to the row on its own side" : "each side's spokes to the far row"})`;
+}
+export function rowOffsetWarning(runL, runR, min = ROW_OFFSET_MIN_RUN_MM) {
+    const low = [['left', runL], ['right', runR]].filter(([, v]) => v < min);
+    if (!low.length) return {};
+    return { rimRowOffsetWarning: `the row offset leaves a very short spoke run (${low.map(([side, v]) => `${side} ${v.toFixed(1)} mm`).join(', ')}; under ${min} mm). Check the hub and the row before building.` };
+}
+
 export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_ = null) { // 3rd argument (optional): which orders name the rim color, see _lib/rim-color.js
     console.log("--- RUNNING CALCULATION ENGINE V4 (with FINAL buildType fix) ---");
 
@@ -892,6 +903,14 @@ export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_
             effectiveFlangeL = rawFlangeL - rimAsymmetry;
             effectiveFlangeR = rawFlangeR + rimAsymmetry;
         }
+        // RIM-ROW-OFFSET: rims with two rows of spoke holes (WTB KOM Light i76). Product metafield custom.rim_spoke_row_offset = half the distance between
+        // the rows in mm (the customer calculator's "Rim Hole Offset (RHO)"); blank = 0 = no change at all. Positive = each side's spokes go to the row on
+        // its own side (both runs shorter), negative = the far row (both runs longer). Applied to BOTH sides after the asymmetry, so the Berd and the
+        // steel branch both use it. Note, email and inputs only show it when it is not 0 (existing orders stay byte-identical).
+        const rimRowOffset = getMeta(rim.variantId, rim.productId, 'rim_spoke_row_offset', true, 0);
+        effectiveFlangeL -= rimRowOffset;
+        effectiveFlangeR -= rimRowOffset;
+        const rowOffsetInputs = rimRowOffset ? { rimRowOffset, ...rowOffsetWarning(effectiveFlangeL, effectiveFlangeR) } : {};
             
         if (spokes.vendor === 'Berd') {
             // REFINEMENT: Use .toLowerCase() so "PolyLightX" and "polylightx" both work.
@@ -937,6 +956,7 @@ export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_
                     finalErd: finalErd.toFixed(2), 
                     targetTension: getMeta(rim.variantId, rim.productId, 'rim_target_tension_kgf', true, 120),
                     hubDimensions: hubDimensions,
+                    ...rowOffsetInputs, // RIM-ROW-OFFSET: only when not 0
                     ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants'), { berd: true, hubType, berdAdjust }) // HUB-KIT-NOTE: variant title and kit lines, display only; EXTRALITE-BERD: insert line, Berd wording, adjustment
                 }
             };
@@ -978,7 +998,7 @@ if (hubType !== 'Straight Pull') {
                     left: { geo: lengthL.toFixed(2), stretch: calculateElongation(lengthL, tensionKgf, crossArea).toFixed(2), rounded: applyRounding(lengthL, 'Steel') },
                     right: { geo: lengthR.toFixed(2), stretch: calculateElongation(lengthR, tensionKgf, crossArea).toFixed(2), rounded: applyRounding(lengthR, 'Steel') }
                 },
-                inputs: { rim: rimTitleWithSize, hub: hub.title, spokes: spokes.title, rimAsymmetry: rimAsymmetry, erd: erd, washerPolicy: washerPolicy, washerThickness: washerThickness, finalErd: finalErd.toFixed(2), targetTension: tensionKgf, hubDimensions: hubDimensions, ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants')) } // HUB-KIT-NOTE: variant title and kit lines, display only
+                inputs: { rim: rimTitleWithSize, hub: hub.title, spokes: spokes.title, rimAsymmetry: rimAsymmetry, erd: erd, washerPolicy: washerPolicy, washerThickness: washerThickness, finalErd: finalErd.toFixed(2), targetTension: tensionKgf, hubDimensions: hubDimensions, ...rowOffsetInputs, ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants')) } // HUB-KIT-NOTE: variant title and kit lines, display only
             };
         }
     };
@@ -1066,6 +1086,12 @@ export function formatNote(report) {
         let rimLine = `  Rim: ${wheel.inputs.rim}`;
         if (wheel.inputs.rimAsymmetry && wheel.inputs.rimAsymmetry > 0) {
             rimLine += ` (Asym: ${wheel.inputs.rimAsymmetry.toFixed(1)} mm)`;
+        }
+        if (wheel.inputs.rimRowOffset) { // RIM-ROW-OFFSET: only when not 0
+            rimLine += `
+  Row offset: ${rowOffsetText(wheel.inputs.rimRowOffset)}`;
+            if (wheel.inputs.rimRowOffsetWarning) rimLine += `
+  CHECK: ${wheel.inputs.rimRowOffsetWarning}`;
         }
         
         let erdNote = `  ERD: ${wheel.inputs.erd} mm`;
@@ -1169,6 +1195,10 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
     let rimHtml = wheel.inputs.rim;
     if (wheel.inputs.rimAsymmetry && wheel.inputs.rimAsymmetry > 0) {
         rimHtml += ` (Asym: ${wheel.inputs.rimAsymmetry.toFixed(1)} mm)`;
+    }
+    if (wheel.inputs.rimRowOffset) { // RIM-ROW-OFFSET: only when not 0
+        rimHtml += `<br/>Row offset: ${rowOffsetText(wheel.inputs.rimRowOffset)}`;
+        if (wheel.inputs.rimRowOffsetWarning) rimHtml += `<br/><span style="color:#9F6000;"><strong>CHECK:</strong> ${wheel.inputs.rimRowOffsetWarning}</span>`;
     }
 
     const totalWasherThickness = 2 * wheel.inputs.washerThickness;
