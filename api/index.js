@@ -23,6 +23,7 @@ import { claimSystemOrder, releaseSystemOrder, noteShowsProcessed, STANDARD_REPO
 import { isStandardStudioRecipe } from '../_lib/standard-build.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
 import { linkMode as bundleLinkMode, handleBundleOrderCreate, handleBundleOrderCancelled, handleInventoryLevelUpdate } from '../_lib/bundle-stock.js'; // BUNDLE-STOCK-LINK
+import { makeAdminGql as makeBundleGql } from '../_lib/bundle-stock-admin.js';
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
 
 // --- Vercel Config ---
@@ -1326,7 +1327,9 @@ async function runBundleStock(what, step) {
     try {
         const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID || await getPrimaryLocationId();
         if (!locationId) { console.error(`BUNDLE-STOCK: ${what}: no location id; nothing done`); return null; }
-        return await step({ gql: shopifyAdminApiQuery, mode, locationId, log: console.log });
+        // its own client: a throttled call waits and retries (about 25 s at most, with random spacing), see _lib/bundle-stock-admin.js
+        const gql = makeBundleGql(process.env, undefined, { onRetry: (n, ms, e) => console.log(`BUNDLE-STOCK: ${what}: ${e.message}, retry ${n} in ${ms} ms`) });
+        return await step({ gql, mode, locationId, log: console.log });
     } catch (error) {
         console.error(`BUNDLE-STOCK: ${what} failed (the nightly reconcile corrects bundle quantities):`, error);
         return null;
@@ -1353,20 +1356,22 @@ export default async function handler(req, res) {
     const orderData = JSON.parse(rawBody.toString());
     const eventTopic = req.headers['x-shopify-topic'];
     let afterReply = null; // round 8: work for orders/create that runs after the answer
+    let bundleWork = null; // BUNDLE-STOCK-LINK: runs after the answer (a throttled step may wait up to ~25 s; Shopify wants the answer within 5 s)
+    const bundleOn = bundleLinkMode() !== 'off';
 
     switch (eventTopic) {
         case 'orders/create':
             console.log(`Handling new order: #${orderData.order_number}`);
-            await runBundleStock('orders/create', (deps) => handleBundleOrderCreate(orderData, { ...deps, noteLines: !orderHasWheelBuild(orderData) })); // BUNDLE-STOCK-LINK (off by default)
+            if (bundleOn) bundleWork = () => runBundleStock('orders/create', (deps) => handleBundleOrderCreate(orderData, { ...deps, noteLines: !orderHasWheelBuild(orderData) })); // BUNDLE-STOCK-LINK (off by default)
             afterReply = await handleOrderCreate(orderData);
             break;
         case 'orders/cancelled':
             console.log(`Handling cancelled order: #${orderData.order_number}`);
             await handleOrderCancelled(orderData);
-            await runBundleStock('orders/cancelled', (deps) => handleBundleOrderCancelled(orderData, deps)); // BUNDLE-STOCK-LINK: after the build restock (that one rewrites the note)
+            if (bundleOn) bundleWork = () => runBundleStock('orders/cancelled', (deps) => handleBundleOrderCancelled(orderData, deps)); // BUNDLE-STOCK-LINK: after the build restock (that one rewrites the note)
             break;
         case 'inventory_levels/update': // BUNDLE-STOCK-LINK: a builder spoke length changed -> re-set its bundle quantities (bundle items are ignored)
-            await runBundleStock('inventory_levels/update', (deps) => handleInventoryLevelUpdate(orderData, deps));
+            if (bundleOn) bundleWork = () => runBundleStock('inventory_levels/update', (deps) => handleInventoryLevelUpdate(orderData, deps));
             break;
         default:
             console.log(`Received unhandled event topic: ${eventTopic}`);
@@ -1382,6 +1387,10 @@ export default async function handler(req, res) {
         } else {
             await runAfterReply(orderData, afterReply, findSystemBuildRecipe(orderData) ? 'system' : 'standard'); // no waitUntil here: work first, answer after (as before round 8)
         }
+    }
+    if (bundleWork) { // BUNDLE-STOCK-LINK: never throws (runBundleStock catches)
+        if (canRunAfterReply()) waitUntil(new Promise((resolve) => setImmediate(resolve)).then(bundleWork));
+        else await bundleWork();
     }
     return res.status(200).json({ message: 'Webhook processed.' });
 

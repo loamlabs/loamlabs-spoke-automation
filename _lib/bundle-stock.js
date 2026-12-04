@@ -100,10 +100,11 @@ export function unitsPerBuilder(lines) {
 
 const VARIANT_FIELDS = `id title inventoryQuantity selectedOptions{ name value } inventoryItem{ id } product{ id metafield(namespace:"custom", key:"deduct_length_stock"){ value } }`;
 
-/** The variants of one product with this colour + length (search, then checked exactly on the option values). */
+/** The variants of one product with this colour + length (search, then checked exactly on the option values). first: 3 for a builder product, 10 for a bundle product (1 builder variant or 7 pack sizes per length): Shopify charges the requested page size, so a small page keeps a burst of events under the rate limit. */
 export async function variantsFor(gql, productId, colour, length) {
+  const first = BUNDLE_PAIRS.some((p) => p.builder === num(productId)) ? 3 : 10; // builder: 1 variant per colour + length; bundle: 7 pack sizes
   const q = `product_id:${num(productId)} AND option1:"${String(colour).replace(/"/g, '')}" AND option2:"${String(length).replace(/"/g, '')}"`;
-  const d = await gql(`query bundleStockVariants($q: String) { productVariants(first: 50, query: $q) { nodes { ${VARIANT_FIELDS} } } }`, { q });
+  const d = await gql(`query bundleStockVariants($q: String, $first: Int!) { productVariants(first: $first, query: $q) { nodes { ${VARIANT_FIELDS} } } }`, { q, first });
   const nodes = (d && d.productVariants && d.productVariants.nodes) || [];
   return nodes.filter((v) => num(v.product.id) === num(productId)).filter((v) => { const o = optionsOf(v.selectedOptions); return o.colour === colour && o.length === length; });
 }
