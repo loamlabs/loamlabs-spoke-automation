@@ -218,3 +218,40 @@ test('webhook: a Standard build order (no bundle line) is the same with the swit
   const on = await runWebhook(INDEX, 'orders/create', sample, { env: { BUNDLE_STOCK_LINK: 'on' } });
   assert.equal(pick(on), pick(off));
 });
+
+// ---- throttling (Dec 4 live dry run: ~20 of 142 burst events failed with "GraphQL Throttled") ----
+import { makeAdminGql } from '../_lib/bundle-stock-admin.js';
+const ENVT = { SHOPIFY_STORE_DOMAIN: 'test-store.myshopify.com', SHOPIFY_ADMIN_API_TOKEN: 'shpat_test' };
+const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+
+test('client: a throttled call waits longer each time (with random spacing) and then succeeds', async () => {
+  let n = 0; const waits = [];
+  const fetchImpl = async () => (++n <= 3 ? reply({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] }) : reply({ data: { ok: 1 } }));
+  const gql = makeAdminGql(ENVT, fetchImpl, { baseMs: 1500, jitterMs: 1000, random: () => 0.5, sleep: async (ms) => { waits.push(ms); } });
+  assert.deepEqual(await gql('query x { a }'), { ok: 1 });
+  assert.deepEqual(waits, [2000, 3500, 5000]);
+});
+
+test('client: gives up after 6 tries (about 25 s at most); 429 and 5xx retry too; a real GraphQL error does not retry', async () => {
+  const waits = []; const sleep = async (ms) => { waits.push(ms); };
+  const always = makeAdminGql(ENVT, async () => reply({ errors: [{ message: 'Throttled' }] }), { sleep, random: () => 1 });
+  await assert.rejects(always('q'), /Throttled/);
+  assert.equal(waits.length, 5); assert.ok(waits.reduce((a, b) => a + b, 0) <= 27500, 'total wait stays inside the 30 s function limit');
+  let n = 0; const h429 = makeAdminGql(ENVT, async () => (++n === 1 ? reply({}, 429) : n === 2 ? reply({}, 503) : reply({ data: { ok: 2 } })), { sleep: async () => {} });
+  assert.deepEqual(await h429('q'), { ok: 2 });
+  let m = 0; const bad = makeAdminGql(ENVT, async () => { m++; return reply({ errors: [{ message: 'Field x does not exist' }] }); }, { sleep: async () => {} });
+  await assert.rejects(bad('q'), /does not exist/); assert.equal(m, 1);
+});
+
+test('webhook: a throttled inventory event retries and still sets the bundles; the work runs after the answer', async () => {
+  const store = createBundleStore({ builder: [{ pair: RACE_JB, colour: 'Black', length: '300mm', qty: 200 }] });
+  const mock = harnessWithStore(store); const inner = mock.fetch; let throttled = 0;
+  mock.fetch = async (url, init) => { const q = String(init && init.body || ''); if (q.includes('bundleStockVariants') && throttled < 3) { throttled++; return reply({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] }); } return inner(url, init); };
+  const item = Number(store.find(RACE_JB, 'Black', '300mm').itemId.split('/').pop());
+  const r = await runWebhook(INDEX, 'inventory_levels/update', { inventory_item_id: item, location_id: 77777, available: 200 }, { mock, env: { BUNDLE_STOCK_LINK: 'on', BUNDLE_STOCK_RETRY_MS: '40' } });
+  assert.equal(r.status, 200); assert.equal(throttled, 3);
+  assert.deepEqual(sizesOf(store.bundleQtys(RACE_JB, 'Black', '300mm')), [14, 11, 10, 7, 6, 5, 5]);
+  assert.ok(r.logs.some(([, l]) => /BUNDLE-STOCK: inventory_levels\/update: GraphQL Throttled, retry 1 in \d+ ms/.test(l)));
+  assert.ok(!r.logs.some(([, l]) => /inventory_levels\/update failed/.test(l)));
+  assert.ok(r.doneMs - r.replyMs >= 100, `answered before the retries (reply ${r.replyMs.toFixed(0)} ms, done ${r.doneMs.toFixed(0)} ms)`);
+});
