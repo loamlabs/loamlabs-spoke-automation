@@ -10,6 +10,7 @@
 // are listed in summary.notDone and are done the next night (or call again).
 import { reconcileAll, linkMode } from '../_lib/bundle-stock.js';
 import { makeAdminGql } from '../_lib/bundle-stock-admin.js';
+import { makeRecorder } from '../_lib/bundle-stock-record.js'; // RECORD (Dec 5): one 'reconcile' event per pair, kept after the logs are gone
 
 export const config = { maxDuration: 60 };
 
@@ -23,11 +24,14 @@ export default async function handler(req, res) {
   if (mode === 'off') return res.status(200).json({ ok: true, summary: { mode: 'off', note: 'BUNDLE_STOCK_LINK is off: nothing read or written' } });
   const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID;
   if (!locationId) return res.status(500).json({ ok: false, error: 'SHOPIFY_PRIMARY_LOCATION_ID missing' });
+  const record = makeRecorder({ mode });
+  const trigger = /vercel-cron/i.test(String((req.headers && req.headers['user-agent']) || '')) ? 'nightly' : 'manual';
   try {
-    const summary = await reconcileAll(makeAdminGql(), { mode, locationId, deadlineMs: Date.now() + 50 * 1000 });
+    const summary = await reconcileAll(makeAdminGql(), { mode, locationId, deadlineMs: Date.now() + 50 * 1000, record, trigger });
     return res.status(200).json({ ok: true, summary });
   } catch (error) {
     console.error('BUNDLE-STOCK RECONCILE failed:', error);
+    await record({ kind: 'failed', what: 'reconcile', trigger, error: String(error.message || error).slice(0, 300) });
     return res.status(502).json({ ok: false, error: 'SHOPIFY_ERROR', message: String(error.message || error).slice(0, 200) });
   }
 }
