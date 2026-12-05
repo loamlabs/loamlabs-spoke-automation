@@ -24,6 +24,7 @@ import { isStandardStudioRecipe } from '../_lib/standard-build.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
 import { linkMode as bundleLinkMode, handleBundleOrderCreate, handleBundleOrderCancelled, handleInventoryLevelUpdate } from '../_lib/bundle-stock.js'; // BUNDLE-STOCK-LINK
 import { makeAdminGql as makeBundleGql } from '../_lib/bundle-stock-admin.js';
+import { makeRecorder as makeBundleRecorder } from '../_lib/bundle-stock-record.js'; // BUNDLE-STOCK-LINK: lasting record (Vercel logs vanish)
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
 
 // --- Vercel Config ---
@@ -1354,14 +1355,16 @@ function orderHasWheelBuild(orderData) {
 async function runBundleStock(what, step) {
     const mode = bundleLinkMode();
     if (mode === 'off') return null;
+    const record = makeBundleRecorder({ mode }); // never throws; nothing kept without the Upstash settings
     try {
         const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID || await getPrimaryLocationId();
         if (!locationId) { console.error(`BUNDLE-STOCK: ${what}: no location id; nothing done`); return null; }
         // its own client: a throttled call waits and retries (about 25 s at most, with random spacing), see _lib/bundle-stock-admin.js
-        const gql = makeBundleGql(process.env, undefined, { onRetry: (n, ms, e) => console.log(`BUNDLE-STOCK: ${what}: ${e.message}, retry ${n} in ${ms} ms`) });
-        return await step({ gql, mode, locationId, log: console.log });
+        const gql = makeBundleGql(process.env, undefined, { onRetry: (n, ms, e) => { console.log(`BUNDLE-STOCK: ${what}: ${e.message}, retry ${n} in ${ms} ms`); record({ kind: 'retry', what, attempt: n, waitMs: ms, error: String(e.message).slice(0, 200) }); } });
+        return await step({ gql, mode, locationId, log: console.log, record });
     } catch (error) {
         console.error(`BUNDLE-STOCK: ${what} failed (the nightly reconcile corrects bundle quantities):`, error);
+        await record({ kind: 'failed', what, error: String((error && error.message) || error).slice(0, 300) });
         return null;
     }
 }

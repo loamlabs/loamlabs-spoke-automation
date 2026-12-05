@@ -25,6 +25,8 @@ export const BUNDLE_PAIRS = [
 export const DEDUCTED_TAG = 'bundle-stock-deducted';
 export const RESTOCKED_TAG = 'bundle-stock-restocked';
 export const LOG = 'BUNDLE-STOCK';
+// RECORD (Dec 5): every step also takes an optional record(event) (see _lib/bundle-stock-record.js). It is wrapped so it can never throw or change a result.
+import { noRecord, safeRecord } from './bundle-stock-record.js';
 
 const num = (id) => String(id == null ? '' : id).split('/').pop();
 const gidOf = (kind, id) => (String(id).startsWith('gid://') ? String(id) : `gid://shopify/${kind}/${id}`);
@@ -134,7 +136,8 @@ async function adjustBuilder(gql, locationId, inventoryItemId, delta, orderGid) 
  * Re-sets the bundle variants of ONE builder variant (pair + colour + length) from the builder's live stock.
  * Returns { builderQty, sets: [...], written: bool, refused: [...] } or { skipped: reason }.
  */
-export async function syncBuilderVariant(gql, { pair, colour, length, mode, locationId, log = console.log, reason = '' }) {
+export async function syncBuilderVariant(gql, { pair, colour, length, mode, locationId, log = console.log, reason = '', record = noRecord }) {
+  const rec = safeRecord(record);
   const [builder] = await variantsFor(gql, pair.builder, colour, length);
   if (!builder) return { skipped: `no builder variant ${pair.name} ${colour} / ${length}` };
   if (deductOff(builder)) return { skipped: `${pair.name}: deduct_length_stock is No` };
@@ -144,14 +147,16 @@ export async function syncBuilderVariant(gql, { pair, colour, length, mode, loca
   const sets = planBundleSets(builder.inventoryQuantity, bundles);
   const what = sets.map((s) => `${s.title}: ${s.compareQuantity} -> ${s.quantity}`).join('; ');
   if (!sets.length) { log(`${LOG}: ${pair.name} ${colour} / ${length} (builder ${builder.inventoryQuantity}): all ${bundles.length} bundle quantities already right${reason ? ' (' + reason + ')' : ''}`); return { builderQty: builder.inventoryQuantity, sets, written: false, refused: [] }; }
-  if (mode !== 'on') { log(`${LOG} DRY-RUN: ${pair.name} ${colour} / ${length} (builder ${builder.inventoryQuantity}) would set ${what}`); return { builderQty: builder.inventoryQuantity, sets, written: false, refused: [] }; }
+  const setList = sets.map((x) => `${x.size}: ${x.compareQuantity} -> ${x.quantity}`);
+  if (mode !== 'on') { await rec({ kind: 'set', result: 'would set', pair: pair.name, colour, length, builder: builder.inventoryQuantity, sets: setList, reason }); log(`${LOG} DRY-RUN: ${pair.name} ${colour} / ${length} (builder ${builder.inventoryQuantity}) would set ${what}`); return { builderQty: builder.inventoryQuantity, sets, written: false, refused: [] }; }
   const r = await setQuantities(gql, locationId, sets);
+  await rec({ kind: 'set', result: r.ok ? 'set' : 'refused', pair: pair.name, colour, length, builder: builder.inventoryQuantity, sets: setList, reason, ...(r.ok ? {} : { error: r.refused.join('; ').slice(0, 300) }) });
   log(`${LOG}: ${pair.name} ${colour} / ${length} (builder ${builder.inventoryQuantity}) ${r.ok ? 'set' : 'REFUSED (the quantity changed while it was read; the next event or the nightly reconcile sets it)'} ${what}${r.ok ? '' : ' | ' + r.refused.join('; ')}`);
   return { builderQty: builder.inventoryQuantity, sets, written: r.ok, refused: r.refused };
 }
 
 /** inventory_levels/update. Builder item of a pair -> re-set its bundles. Bundle item -> ignored (loop guard: our own sets fire this webhook). */
-export async function handleInventoryLevelUpdate(payload, { gql, mode = linkMode(), locationId, log = console.log }) {
+export async function handleInventoryLevelUpdate(payload, { gql, mode = linkMode(), locationId, log = console.log, record = noRecord }) {
   if (mode === 'off') return { skipped: 'off' };
   const itemId = payload && (payload.inventory_item_id != null ? gidOf('InventoryItem', payload.inventory_item_id) : null);
   if (!itemId) return { skipped: 'no inventory_item_id' };
@@ -164,7 +169,7 @@ export async function handleInventoryLevelUpdate(payload, { gql, mode = linkMode
   if (!pair) return { skipped: 'not a linked builder product' };
   const { colour, length } = optionsOf(v.selectedOptions);
   if (!colour || !isLength(length)) return { skipped: 'not a length variant' };
-  return syncBuilderVariant(gql, { pair, colour, length, mode, locationId: gidOf('Location', locationId), log, reason: 'stock changed' });
+  return syncBuilderVariant(gql, { pair, colour, length, mode, locationId: gidOf('Location', locationId), log, reason: 'stock changed', record });
 }
 
 async function orderState(gql, orderGid) {
@@ -194,7 +199,8 @@ export function resetBundleClaims() { claims.clear(); }
  * Guard: in-process claim + the order tag bundle-stock-deducted (added BEFORE the deduction: a failure after it is reported, never repeated).
  * noteLines: true for an order without a wheel build (a build's own note is written later from the delivered note and would drop our line).
  */
-export async function handleBundleOrderCreate(order, { gql, mode = linkMode(), locationId, log = console.log, noteLines = true }) {
+export async function handleBundleOrderCreate(order, { gql, mode = linkMode(), locationId, log = console.log, noteLines = true, record = noRecord }) {
+  const rec = safeRecord(record);
   if (mode === 'off') return { skipped: 'off' };
   const lines = bundleLinesOf(order);
   if (!lines.length) return { skipped: 'no bundle line' };
@@ -210,20 +216,23 @@ export async function handleBundleOrderCreate(order, { gql, mode = linkMode(), l
   for (const g of groups) {
     const [builder] = await variantsFor(gql, g.pair.builder, g.colour, g.length);
     const label = `${g.pair.name} ${g.colour} / ${g.length}`;
-    if (!builder) { out.notLinked.push(label); log(`${LOG}: order #${n}: ${label} has no builder twin (Watcher only); no builder stock taken`); continue; }
+    if (!builder) { out.notLinked.push(label); await rec({ kind: 'order', result: 'no builder twin', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units }); log(`${LOG}: order #${n}: ${label} has no builder twin (Watcher only); no builder stock taken`); continue; }
     if (deductOff(builder)) { out.notLinked.push(label + ' (deduct off)'); continue; }
-    if (mode !== 'on') { log(`${LOG} DRY-RUN: order #${n} would take ${g.units} spokes from builder ${label} (now ${builder.inventoryQuantity}, after ${builder.inventoryQuantity - g.units})`); out.deducted.push({ label, units: g.units, dry: true }); continue; }
+    if (mode !== 'on') { await rec({ kind: 'order', result: 'would take', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units, before: builder.inventoryQuantity, after: builder.inventoryQuantity - g.units }); log(`${LOG} DRY-RUN: order #${n} would take ${g.units} spokes from builder ${label} (now ${builder.inventoryQuantity}, after ${builder.inventoryQuantity - g.units})`); out.deducted.push({ label, units: g.units, dry: true }); continue; }
     try {
       await adjustBuilder(gql, loc, builder.inventoryItem.id, -g.units, gid);
       out.deducted.push({ label, units: g.units });
       out.note.push(`BUNDLE STOCK: ${g.units} x ${g.length} (${g.colour}) taken from the builder stock of ${g.pair.name} for ${g.lines.map((l) => `${l.quantity} x ${l.size}-pack`).join(' + ')} (Adjusted)`);
+      await rec({ kind: 'order', result: 'took', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units, before: builder.inventoryQuantity, after: builder.inventoryQuantity - g.units });
       log(`${LOG}: order #${n}: took ${g.units} spokes from builder ${label}`);
-      await syncBuilderVariant(gql, { pair: g.pair, colour: g.colour, length: g.length, mode, locationId: loc, log, reason: `order #${n}` });
+      await syncBuilderVariant(gql, { pair: g.pair, colour: g.colour, length: g.length, mode, locationId: loc, log, reason: `order #${n}`, record });
     } catch (e) {
       out.note.push(`BUNDLE STOCK FAILED: ${g.units} x ${g.length} (${g.colour}) of ${g.pair.name} were NOT taken from the builder stock (${e.message}). Take them off by hand.`);
+      await rec({ kind: 'failed', what: 'order', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units, error: String(e.message).slice(0, 300) });
       log(`${LOG}: order #${n}: FAILED to take ${g.units} spokes from ${label}: ${e.message}`);
     }
   }
+  for (const p of out.problems) await rec({ kind: 'order', result: 'unreadable line', order: '#' + n, error: p });
   for (const p of out.problems) out.note.push(`BUNDLE STOCK: ${p}; nothing taken for this line, check by hand.`);
   if (mode === 'on' && noteLines && out.note.length) { try { await appendNote(gql, gid, st ? st.note : (order.note || ''), out.note); } catch (e) { log(`${LOG}: order #${n}: note line not written (${e.message})`); } }
   return out;
@@ -233,7 +242,8 @@ export async function handleBundleOrderCreate(order, { gql, mode = linkMode(), l
  * orders/cancelled: puts back what the order took (only if it has bundle-stock-deducted and not yet bundle-stock-restocked), re-sets the bundles,
  * appends a note line. Refunds and order edits are a hand fix (Jerry, Dec 4).
  */
-export async function handleBundleOrderCancelled(order, { gql, mode = linkMode(), locationId, log = console.log }) {
+export async function handleBundleOrderCancelled(order, { gql, mode = linkMode(), locationId, log = console.log, record = noRecord }) {
+  const rec = safeRecord(record);
   if (mode === 'off') return { skipped: 'off' };
   const lines = bundleLinesOf(order);
   if (!lines.length) return { skipped: 'no bundle line' };
@@ -251,13 +261,15 @@ export async function handleBundleOrderCancelled(order, { gql, mode = linkMode()
     const [builder] = await variantsFor(gql, g.pair.builder, g.colour, g.length);
     const label = `${g.pair.name} ${g.colour} / ${g.length}`;
     if (!builder || deductOff(builder)) continue;
-    if (mode !== 'on') { log(`${LOG} DRY-RUN: cancelled order #${n} would put back ${g.units} spokes on builder ${label}`); out.restocked.push({ label, units: g.units, dry: true }); continue; }
+    if (mode !== 'on') { await rec({ kind: 'restock', result: 'would put back', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units, before: builder.inventoryQuantity, after: builder.inventoryQuantity + g.units }); log(`${LOG} DRY-RUN: cancelled order #${n} would put back ${g.units} spokes on builder ${label}`); out.restocked.push({ label, units: g.units, dry: true }); continue; }
     try {
       await adjustBuilder(gql, loc, builder.inventoryItem.id, g.units, gid);
       out.restocked.push({ label, units: g.units });
+      await rec({ kind: 'restock', result: 'put back', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units, before: builder.inventoryQuantity, after: builder.inventoryQuantity + g.units });
       out.note.push(`BUNDLE STOCK RESTOCK: ${g.units} x ${g.length} (${g.colour}) put back on the builder stock of ${g.pair.name}`);
-      await syncBuilderVariant(gql, { pair: g.pair, colour: g.colour, length: g.length, mode, locationId: loc, log, reason: `cancelled order #${n}` });
+      await syncBuilderVariant(gql, { pair: g.pair, colour: g.colour, length: g.length, mode, locationId: loc, log, reason: `cancelled order #${n}`, record });
     } catch (e) {
+      await rec({ kind: 'failed', what: 'restock', order: '#' + n, pair: g.pair.name, colour: g.colour, length: g.length, units: g.units, error: String(e.message).slice(0, 300) });
       out.note.push(`BUNDLE STOCK RESTOCK FAILED: ${g.units} x ${g.length} (${g.colour}) of ${g.pair.name} (${e.message}). Put them back by hand.`);
     }
   }
@@ -282,10 +294,11 @@ export async function allVariants(gql, productId) {
  * Nightly safety net: every linked bundle variant of every pair = floor(builder / size). pairs = which pairs (default all), deadlineMs = stop before
  * the function time limit (the rest are listed as not done). Returns a summary; writes only in mode "on".
  */
-export async function reconcileAll(gql, { mode = linkMode(), locationId, log = console.log, pairs = BUNDLE_PAIRS, deadlineMs = Infinity, now = () => Date.now() }) {
+export async function reconcileAll(gql, { mode = linkMode(), locationId, log = console.log, pairs = BUNDLE_PAIRS, deadlineMs = Infinity, now = () => Date.now(), record = noRecord, trigger = 'manual' }) {
+  const rec = safeRecord(record);
   const summary = { mode, pairs: [], notDone: [] };
   for (const pair of pairs) {
-    if (now() > deadlineMs) { summary.notDone.push(pair.name); continue; }
+    if (now() > deadlineMs) { summary.notDone.push(pair.name); await rec({ kind: 'reconcile', trigger, pair: pair.name, result: 'not reached (time limit; done next run)' }); continue; }
     const builders = await allVariants(gql, pair.builder);
     if (builders.some(deductOff)) { summary.pairs.push({ pair: pair.name, skipped: 'deduct_length_stock is No' }); continue; }
     const bmap = new Map();
@@ -302,6 +315,7 @@ export async function reconcileAll(gql, { mode = linkMode(), locationId, log = c
     if (mode === 'on' && sets.length) { const r = await setQuantities(gql, gidOf('Location', locationId), sets); refused = r.refused; written = r.ok ? sets.length : 0; }
     const p = { pair: pair.name, linked, noTwin, toChange: sets.length, written, refused: refused.length, examples: sets.slice(0, 5).map((s) => `${s.title}: ${s.compareQuantity} -> ${s.quantity}`) };
     summary.pairs.push(p);
+    await rec({ kind: 'reconcile', trigger, pair: pair.name, linked, noTwin, toChange: sets.length, written, refused: refused.length, examples: p.examples });
     log(`${LOG} RECONCILE${mode === 'on' ? '' : ' (' + mode + ')'}: ${pair.name}: ${linked} linked, ${noTwin} without a builder twin, ${sets.length} to change${mode === 'on' ? `, ${written} set${refused.length ? ', REFUSED: ' + refused.join('; ') : ''}` : ''}${p.examples.length ? ' | e.g. ' + p.examples.join('; ') : ''}`);
   }
   return summary;
