@@ -366,7 +366,8 @@ export function systemWheels(recipe, componentData, orderData) {
         flangeDiameter: { left: metaNumber(hubMeta, 'hub_flange_diameter_left'), right: metaNumber(hubMeta, 'hub_flange_diameter_right') },
         flangeOffset: { left: metaNumber(hubMeta, 'hub_flange_offset_left'), right: metaNumber(hubMeta, 'hub_flange_offset_right') },
         cross: { left: cfg.rotor.cross, right: cfg.drive.cross },
-        spokes: { left: cfg.rotor.n, right: cfg.drive.n }
+        spokes: { left: cfg.rotor.n, right: cfg.drive.n },
+        hubSpacing: recipe?.specs?.[pos + 'HubSpacing'] != null ? String(recipe.specs[pos + 'HubSpacing']) : null // SYSTEM-FORMULA: picks the I9 hub shell
       }
     };
   });

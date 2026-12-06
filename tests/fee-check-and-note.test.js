@@ -104,10 +104,17 @@ const NOTE_1466 = [
   'FRONT  We Are One TRIAD Carbon Rim (Enduro) - 29"  /  Hydra2, Bronze',
   '  Rotor side  305 mm:  7 Black, 7 Bronze',
   '  Drive side  307 mm:  7 Black, 7 Bronze',
+  // SYSTEM-MODEL-PICK (Dec 6): one line per side (spoke count, target length, model; all Standard as built); 305 and 307 are ordered by email
+  '  Rotor side: 14 spokes, 305 mm, Standard',
+  '  Drive side: 14 spokes, 307 mm, Standard',
+  '  Rotor side: 305 mm is ordered by email',
+  '  Drive side: 307 mm is ordered by email',
   '',
   'REAR   We Are One TRIAD Carbon Rim (Enduro) - 27.5"  /  Hydra2, Bronze',
   '  Rotor side  284 mm:  8 Black, 8 Bronze',
   '  Drive side  282 mm:  8 Black, 8 Bronze',
+  '  Rotor side: 16 spokes, 284 mm, Standard',
+  '  Drive side: 16 spokes, 282 mm, Standard',
   ''
 ].join('\n');
 

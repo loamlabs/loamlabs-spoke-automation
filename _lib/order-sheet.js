@@ -37,6 +37,9 @@ const rows = (list) => (Array.isArray(list) ? list.map((c) => ({ color: str(c.co
 
 // the length lookup result of one wheel -> the sheet's lengths object (left = rotor side, right = drive side everywhere in this code base)
 function lengthsOfSheet(l) {
+  if (l && !l.pending && l.partial && (Number(l.left) > 0 || Number(l.right) > 0)) { // SYSTEM-MODEL-PICK: one side is not computed (the Solix 8-spoke side)
+    return { status: 'partial', rotorMm: Number(l.left) > 0 ? Number(l.left) : null, driveMm: Number(l.right) > 0 ? Number(l.right) : null, text: str(l.text, 500), sourceText: str(l.sourceText, 400), chart: null, caveat: str(l.extra, 500), sideLabels: null, internalText: str(l.internalText, 500), lines: Array.isArray(l.detailLines) ? l.detailLines.map((x) => str(x, 300)) : (Array.isArray(l.lines) ? l.lines.map((x) => str(x, 300)) : []) };
+  }
   if (!l || l.pending || !(Number(l.left) > 0) || !(Number(l.right) > 0)) {
     return { status: 'not-calculated', rotorMm: null, driveMm: null, text: str(l && l.text, 500) || 'Spoke lengths: not calculated', sourceText: null, chart: null, caveat: null, sideLabels: null, internalText: null };
   }
@@ -44,7 +47,8 @@ function lengthsOfSheet(l) {
     status: 'calculated', rotorMm: Number(l.left), driveMm: Number(l.right), text: str(l.text, 500), sourceText: str(l.sourceText, 400),
     chart: l.chart ? { section: str(l.chart.section, 80), model: str(l.chart.model, 80), partNumber: str(l.chart.partNumber, 30), erd: l.chart.erd != null ? Number(l.chart.erd) : null, hub: str(l.chart.hub, 40), ...(l.estimatedText ? { estimated: true, estimatedText: str(l.estimatedText, 300) } : {}) } : null,
     caveat: str(l.extra, 500), sideLabels: l.sideLabels && l.sideLabels.left && l.sideLabels.right ? { rotor: str(l.sideLabels.left, 40), drive: str(l.sideLabels.right, 40) } : null,
-    internalText: str(l.internalText, 500)
+    internalText: str(l.internalText, 500),
+    ...(Array.isArray(l.lines) && l.lines.length ? { lines: (Array.isArray(l.detailLines) ? l.detailLines : l.lines).map((x) => str(x, 300)) } : {}) // SYSTEM-MODEL-PICK: spoke model per side, CHECK and notice lines (only when there are any)
   };
 }
 

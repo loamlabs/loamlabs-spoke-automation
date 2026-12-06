@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chartOrder, recipeOf } from './helpers/chart-order.mjs';
 import { buildSystemReport } from '../_lib/system-report.js';
 import { systemWheels } from '../_lib/system-build.js';
-import { systemLengthsNotCalculatedText, SYSTEM_LENGTHS_NOT_CALCULATED_PREFIX, resolveSystemLengths } from '../_lib/system-lengths.js';
+import { systemLengthsNotCalculatedText, SYSTEM_LENGTHS_NOT_CALCULATED_PREFIX, resolveSystemLengths, calculateSystemSpokeLengths } from '../_lib/system-lengths.js';
 
 const png = async () => Buffer.from('PNG');
 const input = (order, pos, patch = {}) => ({ ...systemWheels(recipeOf(order), null, order).find((w) => w.position === pos).geometryInput, ...patch });
@@ -47,9 +47,11 @@ test('front 32h on I9 and We Are One rims; a rim with no chart row still says NO
   const miss = await noteOf(chartOrder({ front: { rim: '12345', holes: 32 }, rear: { rim: '12345', holes: 32 }, orderNumber: 91409 }));
   assert.ok(miss.html.includes('NOT CALCULATED. This rim is not in I9') && miss.html.includes('spoke length chart'), 'the reason is in the internal email');
   assert.equal(miss.note.includes('Disc side') || miss.note.includes('NOT CALCULATED'), false);
-  // the lookup has no axle-spacing input at all (15x110, 20x110, 15x100 ... all give the same pair): the wheel geometry it reads has no such field
+  // the CHART lookup ignores the axle spacing (15x110, 20x110, 15x100 ... all give the same pair). Since Dec 6 the wheel input carries the spacing text (hubSpacing) for the
+  // FORMULA path (rims without a chart row); for a chart rim it changes nothing: same pair whatever the spacing says.
   const w = input(chartOrder({ front: { rim: '51797703131443', holes: 32 }, orderNumber: 91410 }), 'front');
-  assert.equal(Object.keys(w).some((k) => /spacing|axle/i.test(k)), false);
+  const base = calculateSystemSpokeLengths({ ...w, hubSpacing: '15x110mm' });
+  for (const sp of ['20x110mm (Boost)', '15x100mm', '20x110mm (Non-Boost)', null]) { const x = calculateSystemSpokeLengths({ ...w, hubSpacing: sp }); assert.deepEqual([x.left, x.right], [base.left, base.right], `spacing ${sp}`); }
 });
 
 test('every Hydra2 32h chart row has drive <= non-drive, so the front mapping (shorter = disc side) puts the longer number on the non-disc side, as the hub geometry says', async () => {

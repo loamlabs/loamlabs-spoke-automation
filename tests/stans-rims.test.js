@@ -34,23 +34,29 @@ test('data: both rims are matched to the Wanderer 29" row TR309 (ERD 600, H2 32h
   for (const id of ['51797701034291', '51797701230899']) assert.ok(chartLengthsForRim(id).estimated, 'the 28h MK4 29" variants are estimated, not I9-listed');
 });
 
-test('orders: Arch MK4 and Flow MK4 29" 32h on a Hydra2 32h wheel set give the estimated 300 / 300, marked in the note and the internal email, no "check ERD" at the store ERD 600', async () => {
+// SYSTEM-FORMULA (Dec 6): these rims have no I9 chart row, so the lengths come from the formula (L_geo + 2.8 mm, rounded up to a whole mm) from the store ERD and I9's hub numbers
+// (the old "estimated from the nearest I9 row" numbers, 300 / 300, are only the fallback when the formula cannot run). Expected values worked out independently:
+//   ERD 600: front (Hydra2 Boost front 15x110, crossing 3.5, 16 per side) rotor 297.65 -> 301, drive 299.31 -> 303; rear (Boost 12x148) rotor 298.44 -> 302, drive 296.27 -> 300
+//   ERD 604: front 299.63 -> 303 and 301.29 -> 305; rear 300.42 -> 304 and 298.25 -> 302
+test('orders: Arch MK4 and Flow MK4 29" 32h on a Hydra2 32h wheel set get the FORMULA lengths (front 301 / 303, rear 302 / 300 at ERD 600), no "estimated" marker, formula source in the internal email', async () => {
   for (const [id, title] of [[ARCH, "Stan's Arch MK4 Alloy Rim"], [FLOW, "Stan's Flow MK4 Alloy Rim"]]) {
     const rim = rimComp(id, title); const r = await run(order(rim), withErd(rim, '600.0'));
     assert.equal(r.status, 200); assert.equal(r.inventoryAdjustments.length, 0);
     const [front, rear] = r.note.split('\n\nREAR   ');
-    assert.ok(front.includes('  Rotor side  300 mm:  ') && front.includes('  Drive side  300 mm:  '), `${title} front`); assert.ok(rear.includes('  Rotor side  300 mm:  ') && rear.includes('  Drive side  300 mm:  '), `${title} rear`);
-    assert.ok(mail(r).includes(`Source: ${SRCLINE}, 32h pair`), 'front source line (internal email)');
-    assert.ok(mail(r).includes(`source: ${SRCLINE}`), 'rear source line (internal email)');
-    assert.ok(r.note.includes(`Lengths ${MARK[id]}`), 'the order note says estimated, under the wheel');
-    assert.equal(/check ERD|store ERD/.test(r.note), false, 'the ERD compare is quiet at 600');
-    assert.ok(mail(r).includes(MARK[id]), 'internal email too');
+    assert.ok(front.includes('  Rotor side  301 mm:  ') && front.includes('  Drive side  303 mm:  '), `${title} front`); assert.ok(rear.includes('  Rotor side  302 mm:  ') && rear.includes('  Drive side  300 mm:  '), `${title} rear`);
+    assert.ok(mail(r).includes("source: formula, this rim is not in I9's chart"), 'formula source line (internal email)');
+    assert.ok(mail(r).includes('calculated 297.65 + 2.8') && mail(r).includes('calculated 296.27 + 2.8'), 'the calculated lengths are in the internal email');
+    assert.equal(/estimated|Lengths /i.test(r.note.replace(/Lengths not calculated/g, '')), false, 'no "estimated" marker in the note: it is a formula length now');
+    assert.ok(r.note.includes('  Rotor side: 16 spokes, 301 mm, Standard'), 'model line in the note');
+    assert.equal(/check ERD|store ERD/.test(r.note + mail(r)), false, 'the store ERD is the ERD used: no stale-ERD compare');
   }
 });
 
-test('the ERD compare still works for these rims: a store ERD of 604 is flagged against the ERD the estimate was made from (600)', async () => {
+test('the formula uses the store ERD as it is: at 604 every side is 2 mm longer than at 600 (front 303 / 305, rear 304 / 302), nothing is flagged', async () => {
   const rim = rimComp(ARCH, "Stan's Arch MK4 Alloy Rim"); const r = await run(order(rim), withErd(rim, '604.0'));
-  assert.ok(/check ERD|store ERD 604/.test(mail(r)) && !/check ERD|store ERD/.test(r.note), 'flagged in the internal email only');
+  const [front, rear] = r.note.split('\n\nREAR   ');
+  assert.ok(front.includes('  Rotor side  303 mm:  ') && front.includes('  Drive side  305 mm:  '), 'front'); assert.ok(rear.includes('  Rotor side  304 mm:  ') && rear.includes('  Drive side  302 mm:  '), 'rear');
+  assert.equal(/check ERD|store ERD/.test(r.note + mail(r)), false);
 });
 
 test('ENVE M630, WTB i30 and Light Bicycle AM928 (no I9 data) and the other Stan\'s variants stay NOT CALCULATED', async () => {
@@ -59,10 +65,10 @@ test('ENVE M630, WTB i30 and Light Bicycle AM928 (no I9 data) and the other Stan
   }
 });
 
-test('Arch MK4 as a customer-supplied rim: the same estimated lengths and the marker, plus the customer-supplied lines', async () => {
+test('Arch MK4 as a customer-supplied rim: the formula lengths from the ERD the library holds for it (600) plus the customer-supplied lines', async () => {
   const o = order({ ...rimComp(ARCH, "Stan's Arch MK4 Alloy Rim"), supplied: true });
   const p = o.line_items.flatMap((l) => l.properties || []).find((x) => x.name === '_build'); const b = JSON.parse(p.value); b.customerSupplied = { front: { rim: true, hub: false }, rear: { rim: true, hub: false } }; p.value = JSON.stringify(b);
   const r = await run(o);
-  assert.ok(r.note.includes('CUSTOMER-SUPPLIED PARTS: front rim')); assert.ok(r.note.includes('  Rotor side  300 mm:  ')); assert.ok(mail(r).includes(MARK[ARCH]));
+  assert.ok(r.note.includes('CUSTOMER-SUPPLIED PARTS: front rim')); assert.ok(r.note.includes('  Rotor side  301 mm:  ')); assert.ok(mail(r).includes("source: formula, this rim is not in I9's chart"));
   void FUSE;
 });
