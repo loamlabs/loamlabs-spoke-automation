@@ -25,6 +25,8 @@ import { buildStandardAdditions } from '../_lib/standard-report.js';
 import { linkMode as bundleLinkMode, handleBundleOrderCreate, handleBundleOrderCancelled, handleInventoryLevelUpdate } from '../_lib/bundle-stock.js'; // BUNDLE-STOCK-LINK
 import { makeAdminGql as makeBundleGql } from '../_lib/bundle-stock-admin.js';
 import { makeRecorder as makeBundleRecorder } from '../_lib/bundle-stock-record.js'; // BUNDLE-STOCK-LINK: lasting record (Vercel logs vanish)
+import { systemStockMode, runSystemStock, restockSystemOrder, systemStockHtml } from '../_lib/system-stock.js'; // SYSTEM-SPOKE-STOCK (log by default)
+import { computeStockAlerts, addStockAlertSection } from '../_lib/stock-alerts.js'; // SPOKE-STOCK-ALERTS: "Order these spokes" in the builder email
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
 
 // --- Vercel Config ---
@@ -370,6 +372,20 @@ async function getOrderNote(orderGid) {
     }
 }
 
+// SYSTEM-SPOKE-STOCK: the step for one System order; returns the report html with the "Order these spokes" section and the stock table added. Never throws.
+async function systemStockStep(orderData, report, html) {
+    const mode = systemStockMode();
+    if (mode === 'off') return html;
+    const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID || orderData.location_id || await getPrimaryLocationId();
+    const record = makeBundleRecorder({ mode: mode === 'on' ? 'on' : 'dry-run' }); // the lasting record (kinds system-order / system-restock); nothing kept without the Upstash settings
+    const result = await runSystemStock({ order: orderData, wheels: report.wheels, lengthsByPos: report.lengths, gql: shopifyAdminApiQuery, mode, locationId, log: console.log, record });
+    let out = html;
+    out = addStockAlertSection(out, result.alerts);
+    const detail = systemStockHtml(result);
+    if (detail) out = String(out).replace('<div class="container">', () => '<div class="container">' + detail);
+    return out;
+}
+
 // Round 8: returns the work to do AFTER the webhook answer (or null for a duplicate delivery). What happens before the answer: only Layer 1 below.
 function handleSystemOrderCreate(orderData, buildRecipe) {
     // Idempotency: Shopify can deliver orders/create more than once, and a duplicate must not send the internal or the customer email
@@ -417,6 +433,11 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
             }
             const noteResult = await addNoteToOrder(orderData.admin_graphql_api_id, finalNote, orderData.order_number);
             if (!noteResult.ok) report.html = addNoteFailureNotice(report.html, noteResult.reason); // the internal email says the note is missing, and why
+
+            // SYSTEM-SPOKE-STOCK: after the note (its marker is the duplicate guard) and before the email (the email carries the "Order these spokes" section and the stock table).
+            // Mode log (default): nothing is written to the store. Own try/catch: whatever happens here cannot stop the email, and never holds the order.
+            try { report.html = await systemStockStep(orderData, report, report.html); }
+            catch (error) { console.error(`SYSTEM-STOCK: order #${orderData.order_number}: step failed (the order goes on):`, error); }
 
             try {
                 const sent = await sendSystemEmail({ report, orderData });
@@ -519,6 +540,7 @@ async function handleOrderCreate(orderData) {
 
                 // Clear cache before starting processing
                 variantCache.clear();
+                const stockDeductions = []; // SPOKE-STOCK-ALERTS: every variant this order took spokes from (checked against its alert trigger after the answer)
 
                 for (const position of ['front', 'rear']) {
                     const wheel = buildReport[position];
@@ -564,6 +586,7 @@ async function handleOrderCreate(orderData) {
                         if (variant) {
                             const success = await adjustInventory(variant.inventoryItemId, -spokeCountPerSide, `gid://shopify/Location/${locationId}`, orderData.admin_graphql_api_id);
                             status = success ? "Adjusted" : "FAILED to adjust";
+                            if (success) stockDeductions.push({ variantId: variant.variantId, count: spokeCountPerSide, color: inventoryColor, label: `${length}mm` });
                         }
                         return { length, quantity: spokeCountPerSide, status };
                     };
@@ -581,6 +604,8 @@ async function handleOrderCreate(orderData) {
                 afterReply = async () => {
                 const state = { internalSent: false };
                 try {
+                // SPOKE-STOCK-ALERTS: variants this order took spokes from that are now under their trigger (variant threshold, else 5). Never throws; a failed read only skips the section.
+                { const r = await computeStockAlerts(shopifyAdminApiQuery, stockDeductions); buildReport.stockAlerts = r.alerts; if (r.problem) console.warn('SPOKE-STOCK-ALERTS:', r.problem); }
                 // STANDARD-STUDIO: the color report additions (images, color tables, painted-spoke list). Never throws; absent for orders without the key.
                 let standardExtra = null;
                 if (standardKeyed) {
@@ -639,7 +664,15 @@ async function handleOrderCreate(orderData) {
 async function handleOrderCancelled(orderData) {
     // I9-SYSTEM: nothing was deducted for a System build (and its note never carries "(Adjusted)" lines), so there is nothing to restock.
     if (findSystemBuildRecipe(orderData)) {
-        console.log(`I9-SYSTEM: cancelled order #${orderData.order_number} is a System build; no Length Variant inventory to restock.`);
+        // SYSTEM-SPOKE-STOCK: puts back exactly what the order took (the order tag + metafield written when it took them); an order made in log mode took nothing, so nothing comes back.
+        try {
+            const mode = systemStockMode();
+            if (mode === 'off') { console.log(`I9-SYSTEM: cancelled order #${orderData.order_number} is a System build; System spoke stock is off, nothing to restock.`); return; }
+            const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID || orderData.location_id || await getPrimaryLocationId();
+            await restockSystemOrder({ order: orderData, gql: shopifyAdminApiQuery, mode, locationId, log: console.log, record: makeBundleRecorder({ mode: mode === 'on' ? 'on' : 'dry-run' }) });
+        } catch (error) {
+            console.error(`SYSTEM-STOCK: cancelled order #${orderData.order_number}: restock step failed:`, error);
+        }
         return;
     }
 
@@ -1304,6 +1337,7 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
         </html>
     `;
     if (options && options.noteFailure) emailHtml = addNoteFailureNotice(emailHtml, options.noteFailure);
+    emailHtml = addStockAlertSection(emailHtml, report.stockAlerts); // SPOKE-STOCK-ALERTS: "Order these spokes" (under the red check box, above the report)
     emailHtml = addAttentionNotice(emailHtml, report.attention); // ORDER-CHECK-FLAGS
     emailHtml = addHubWarningNotice(emailHtml, report.hubWarnings, escapeText); // HUB-KIT-NOTE: yellow, not an error, no subject change
     const emailSubject = `${reportNeedsAction(report, anySideNotDeducted(report)) ? 'ACTION REQUIRED: ' : ''}Spoke Calculation Complete for Order #${orderNumber}`;

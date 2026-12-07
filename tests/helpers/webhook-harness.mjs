@@ -39,9 +39,9 @@ export function loadMockShopify() {
 // fetch() stand-in for the Shopify Admin GraphQL API and the Resend REST API.
 export function createMock(mockData) {
   const data = mockData || { metafields: {}, variantColors: ['Black', 'Silver', 'White Berd', 'Black Berd'], variantLengths: [230, 330] };
-  const calls = { kitQueries: [], metafieldQueries: [], variantQueries: [], inventoryAdjustments: [], notes: [], locationQueries: [], restEmails: [], orderNoteQueries: [], other: [] };
+  const calls = { kitQueries: [], metafieldQueries: [], variantQueries: [], inventoryAdjustments: [], notes: [], locationQueries: [], restEmails: [], orderNoteQueries: [], stockReads: [], tagAdds: [], records: [], other: [] };
   // Shopify's live order notes: seeded from the delivered order, overwritten by orderUpdate, read by the orderNote query (the idempotency guard).
-  const state = { orderNotes: {}, failOrderNoteQuery: false };
+  const state = { orderNotes: {}, failOrderNoteQuery: false, tags: {}, records: {}, failAdjust: false };
   const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
   const variantsFor = (productId) => {
     const out = [];
@@ -76,7 +76,23 @@ export function createMock(mockData) {
       const start = Number(body.variables.after || 0), end = Math.min(start + 250, all.length);
       return json({ data: { product: { variants: { pageInfo: { hasNextPage: end < all.length, endCursor: String(end) }, nodes: all.slice(start, end) } } } });
     }
-    if (q.includes('inventoryAdjustQuantities')) { calls.inventoryAdjustments.push(body.variables.input); return json({ data: { inventoryAdjustQuantities: { inventoryAdjustmentGroup: { id: 'gid://shopify/InventoryAdjustmentGroup/1' }, userErrors: [] } } }); }
+    // SYSTEM-SPOKE-STOCK / SPOKE-STOCK-ALERTS (Dec 6): the System product's Color x Length variants (data.systemStock.variants: { id, color, length, quantity, itemId, threshold?, monitoring? }),
+    // the order tags and the order metafield the System step writes, and the stock levels of steel spoke variants (data.steelStock: { [variantId]: { quantity, threshold?, monitoring?, product? } }; unknown = 100).
+    if (q.includes('systemStockVariants')) {
+      calls.stockReads.push(body.variables.q);
+      const m = /option1:"([^"]*)" AND option2:"([^"]*)"/.exec(body.variables.q || ''); const all = (data.systemStock && data.systemStock.variants) || [];
+      const nodes = all.filter((v) => m && ((v.color === m[1] && v.length === m[2]) || (v.length === m[1] && v.color === m[2]))).map((v) => ({ id: v.id, title: v.color + ' / ' + v.length, inventoryQuantity: v.quantity, selectedOptions: [{ name: 'Color', value: v.color }, { name: 'Length', value: v.length }], inventoryItem: { id: v.itemId }, product: { id: 'gid://shopify/Product/15442698666291', title: 'Industry Nine SYSTEM Spokes' }, threshold: v.threshold == null ? null : { value: String(v.threshold) }, monitoring: v.monitoring == null ? null : { value: String(v.monitoring) } }));
+      return json({ data: { productVariants: { nodes } } });
+    }
+    if (q.includes('systemStockOrder(')) { const id = body.variables.id; return json({ data: { order: { id, tags: state.tags[id] || [], note: state.orderNotes[id] ?? null, metafield: state.records[id] ? { value: state.records[id] } : null } } }); }
+    if (q.includes('systemStockTag(')) { const id = body.variables.id; calls.tagAdds.push({ id, tags: body.variables.tags }); state.tags[id] = [...(state.tags[id] || []), ...body.variables.tags]; return json({ data: { tagsAdd: { userErrors: [] } } }); }
+    if (q.includes('systemStockRecord(')) { const m = body.variables.m[0]; calls.records.push(m); state.records[m.ownerId] = m.value; return json({ data: { metafieldsSet: { metafields: [{ id: 'gid://shopify/Metafield/1' }], userErrors: [] } } }); }
+    if (q.includes('stockAlertNodes')) {
+      const steel = data.steelStock || {};
+      return json({ data: { nodes: body.variables.ids.map((id) => { const e = steel[id] || steel['*'] || {}; return { id, title: 'x', inventoryQuantity: e.quantity == null ? 100 : e.quantity, product: { title: e.product || 'Sapim Race J-Bend' }, selectedOptions: [], threshold: e.threshold == null ? null : { value: String(e.threshold) }, monitoring: e.monitoring == null ? null : { value: String(e.monitoring) } }; }) } });
+    }
+    if (q.includes('inventoryAdjustQuantities') && state.failAdjust) { calls.inventoryAdjustments.push(body.variables.input); return json({ data: { inventoryAdjustQuantities: { inventoryAdjustmentGroup: null, userErrors: [{ field: ['input'], message: 'simulated refusal' }] } } }); }
+    if (q.includes('inventoryAdjustQuantities')) { calls.inventoryAdjustments.push(body.variables.input); { const ch = body.variables.input.changes[0]; const v = ((data.systemStock && data.systemStock.variants) || []).find((x) => x.itemId === ch.inventoryItemId); if (v) v.quantity += ch.delta; } return json({ data: { inventoryAdjustQuantities: { inventoryAdjustmentGroup: { id: 'gid://shopify/InventoryAdjustmentGroup/1' }, userErrors: [] } } }); }
     if (q.includes('orderNote(')) {
       calls.orderNoteQueries.push(body.variables.id);
       if (state.failOrderNoteQuery) return json({ errors: [{ message: 'simulated Shopify outage' }] });
@@ -146,7 +162,7 @@ export async function runWebhook(indexPath, topic, orderData, opts = {}) {
       status: res.statusCode, body: res.body, replyMs, doneMs, atReply, background: opts.background !== false,
       note: mock.calls.notes.length ? mock.calls.notes[mock.calls.notes.length - 1].note : null,
       notes: mock.calls.notes.map((n) => n.note),
-      inventoryAdjustments: mock.calls.inventoryAdjustments,
+      inventoryAdjustments: mock.calls.inventoryAdjustments, tagAdds: mock.calls.tagAdds, records: mock.calls.records, stockReads: mock.calls.stockReads,
       variantQueries: mock.calls.variantQueries,
       metafieldQueries: mock.calls.metafieldQueries,
       sdkEmails, restEmails: mock.calls.restEmails,
