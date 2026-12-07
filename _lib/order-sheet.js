@@ -22,6 +22,7 @@ import { geometry } from './studio-geometry.js';
 import { numberSpokes, numberingFor } from './spoke-numbering.js';
 import { checkBeforeBuildingLines } from './rim-length-estimate.js';
 import { buildGuide, GUIDE_HEADING } from './system-build-guide.js'; // I9-BUILD-GUIDE: the same lines as the internal email, per wheel
+import { planSpares } from './system-spares.js'; // SYSTEM-SPARES: the customer's spare spokes, so a recalculated I9 list counts them as the email does
 
 // 1: PR 1 / PR 2. 2: adds `orderList` (+ orderListStatus, orderListNote). 3: the PR 1 field `i9OrderList` is gone (its data is in `orderList`: text, cartLink, cartLinkAdds, orderByEmailText, snapshotDate).
 // A saved row of any older version still loads and is answered as stored (a row of version 1 or 2 may carry `i9OrderList`; the reader ignores it, the dashboard keeps its legacy card for them).
@@ -172,8 +173,8 @@ export function buildOrderSheet(o) {
     const supplied = suppliedSummary(wheels);
     if (supplied) sheet.customerSupplied = { text: supplied, reminder: PARTS_MUST_ARRIVE };
     try {
-      // the list the email carries (the webhook passes its report), else the same function on the same data
-      const i9 = pre && pre.i9OrderList && pre.i9OrderList.sections ? pre.i9OrderList : buildI9OrderList({ wheels, lengthsByPos, orderNumber: orderNumber != null ? orderNumber : 'n/a', recipe });
+      // the list the email carries (the webhook passes its report), else the same function on the same data, with the customer's spare spokes split per side as the email does (none: unchanged)
+      const i9 = pre && pre.i9OrderList && pre.i9OrderList.sections ? pre.i9OrderList : buildI9OrderList({ wheels, lengthsByPos, orderNumber: orderNumber != null ? orderNumber : 'n/a', recipe, spares: planSpares({ orderData, wheels, lengthsByPos, env: (o && o.env) || process.env }).i9Items });
       sheet.orderList = {
         version: 1, orderNumber: orderNumber != null ? String(orderNumber) : null, snapshotDate: i9.snapshotDate || null,
         text: i9.text,                                  // exactly what the email prints ("Copy as text")

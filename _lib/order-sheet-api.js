@@ -25,7 +25,7 @@ export function parseOrderNumber(v) {
 }
 
 // the ONLY fields read about an order: number, id, dates and the line items with their properties. No customer, email, phone, address, shipping, billing or note field.
-export const ORDER_QUERY = `query($q: String!) { orders(first: 5, query: $q) { nodes { id name legacyResourceId createdAt cancelledAt lineItems(first: 100) { nodes { id title name variantTitle quantity sku variant { legacyResourceId } customAttributes { key value } } } } } }`;
+export const ORDER_QUERY = `query($q: String!) { orders(first: 5, query: $q) { nodes { id name legacyResourceId createdAt cancelledAt lineItems(first: 100) { nodes { id title name variantTitle quantity sku product { legacyResourceId } variant { legacyResourceId } customAttributes { key value } } } } } }`;
 export const COMPONENT_QUERY = `query getComponentMetafields($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id metafields(first: 50) { nodes { key namespace value } } product { id metafields(first: 50) { nodes { key namespace value } } } } } }`;
 
 async function gql(query, variables, deps) {
@@ -53,6 +53,7 @@ export async function fetchOrderByNumber(orderNumber, deps = {}) {
     line_items: ((node.lineItems && node.lineItems.nodes) || []).map((li) => ({
       id: li.id, title: li.title, name: li.name || li.title, variant_title: li.variantTitle || '', quantity: li.quantity, sku: li.sku || '',
       variant_id: li.variant && li.variant.legacyResourceId != null ? Number(li.variant.legacyResourceId) : null,
+      product_id: li.product && li.product.legacyResourceId != null ? Number(li.product.legacyResourceId) : null, // SYSTEM-SPARES: a spare spokes line is recognized by its product id
       properties: ((li.customAttributes) || []).map((a) => ({ name: a.key, value: a.value }))
     }))
   };
