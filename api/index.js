@@ -26,6 +26,7 @@ import { linkMode as bundleLinkMode, handleBundleOrderCreate, handleBundleOrderC
 import { makeAdminGql as makeBundleGql } from '../_lib/bundle-stock-admin.js';
 import { makeRecorder as makeBundleRecorder } from '../_lib/bundle-stock-record.js'; // BUNDLE-STOCK-LINK: lasting record (Vercel logs vanish)
 import { systemStockMode, runSystemStock, restockSystemOrder, systemStockHtml } from '../_lib/system-stock.js'; // SYSTEM-SPOKE-STOCK (log by default)
+import { spareSpokesMode, readSpareLines, looksLikeSpares, buildSparesOnlyEmail } from '../_lib/system-spares.js'; // SYSTEM-SPARES: spare spokes a customer added (log by default; nothing happens without spares lines)
 import { computeStockAlerts, addStockAlertSection } from '../_lib/stock-alerts.js'; // SPOKE-STOCK-ALERTS: "Order these spokes" in the builder email
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
 
@@ -378,12 +379,28 @@ async function systemStockStep(orderData, report, html) {
     if (mode === 'off') return html;
     const locationId = process.env.SHOPIFY_PRIMARY_LOCATION_ID || orderData.location_id || await getPrimaryLocationId();
     const record = makeBundleRecorder({ mode: mode === 'on' ? 'on' : 'dry-run' }); // the lasting record (kinds system-order / system-restock); nothing kept without the Upstash settings
-    const result = await runSystemStock({ order: orderData, wheels: report.wheels, lengthsByPos: report.lengths, gql: shopifyAdminApiQuery, mode, locationId, log: console.log, record });
+    const result = await runSystemStock({ order: orderData, wheels: report.wheels, lengthsByPos: report.lengths, gql: shopifyAdminApiQuery, mode, locationId, log: console.log, record, spares: report.spares ? { mode: spareSpokesMode(), plan: report.spares } : null });
     let out = html;
     out = addStockAlertSection(out, result.alerts);
     const detail = systemStockHtml(result);
     if (detail) out = String(out).replace('<div class="container">', () => '<div class="container">' + detail);
     return out;
+}
+
+// SYSTEM-SPARES: an order with spare spokes but no wheel build has no lengths to read, so nothing is taken and nothing is written; one short internal email says so. Returns the work to do
+// after the answer, or null (no spares lines, switch off, or a duplicate delivery on this instance). Never throws.
+function spareSpokesOnlyWork(orderData) {
+    try {
+        if (spareSpokesMode() === 'off') return null;
+        if (!(orderData.line_items || []).some((li) => looksLikeSpares(li))) return null;
+        const key = orderData.admin_graphql_api_id || (orderData.id != null ? 'spares-only:' + String(orderData.id) : null);
+        if (!claimSystemOrder(key ? 'spares-only:' + key : key)) return null;
+        return async () => {
+            const read = readSpareLines(orderData);
+            try { const sent = await sendSystemEmail({ report: buildSparesOnlyEmail({ orderData, read }) }); console.log(`✅ SYSTEM-SPARES: spares-only email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`); }
+            catch (error) { console.error(`🚨 SYSTEM-SPARES: the spares-only email for order #${orderData.order_number} failed:`, error); }
+        };
+    } catch (error) { console.error('SYSTEM-SPARES: spares-only check failed:', error); return null; }
 }
 
 // Round 8: returns the work to do AFTER the webhook answer (or null for a duplicate delivery). What happens before the answer: only Layer 1 below.
@@ -422,7 +439,9 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
             { // ORDER-CHECK-FLAGS (System path): a second build line or a quantity above 1 is not reported; say so in the note, at the top of the email and in the subject
                 const notice = extraBuildNotice(orderData, findWheelBuildLineItem(orderData));
                 // NOT in the order note: the customer reads the note (packing slip), so every warning lives in the internal email and the subject only
-                if (notice) { report.html = addAttentionNotice(report.html, [notice]); report.subject = `ACTION REQUIRED: ${report.subject}`; }
+                // SYSTEM-SPARES: a spares line that could not be read or taken (no length, unknown build, product id not set) is a red line too, and puts ACTION REQUIRED in the subject
+                const notices = [notice, ...(report.spares && Array.isArray(report.spares.problems) ? report.spares.problems : [])].filter(Boolean);
+                if (notices.length) { report.html = addAttentionNotice(report.html, notices); report.subject = `ACTION REQUIRED: ${report.subject}`; }
             }
             report.imageErrors.forEach(e => console.error('I9-SYSTEM image:', e));
 
@@ -657,7 +676,7 @@ async function handleOrderCreate(orderData) {
         return afterReply;
     } else {
         console.log('ℹ️ No custom wheel build found in this order.');
-        return null;
+        return spareSpokesOnlyWork(orderData); // SYSTEM-SPARES: spare spokes with no build: one short internal email, nothing written to the order
     }
 }
 
