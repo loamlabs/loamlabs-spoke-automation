@@ -91,9 +91,12 @@ export function wheelGuide({ wheel, lengths, recipe }) {
   return { title, lines };
 }
 
-/** All wheels: [{ title, lines }]. */
+/** All wheels: [{ position, side, title, lines }] (side = the side to tension). Used by the email block and by the order sheet, so the two cannot disagree. */
 export function buildGuide({ wheels, lengthsByPos, recipe }) {
-  return (Array.isArray(wheels) ? wheels : []).map((wheel) => wheelGuide({ wheel, lengths: lengthsByPos && lengthsByPos[wheel.position], recipe })).filter(Boolean);
+  return (Array.isArray(wheels) ? wheels : []).map((wheel) => {
+    const g = wheelGuide({ wheel, lengths: lengthsByPos && lengthsByPos[wheel.position], recipe });
+    return g ? { position: wheel.position, side: tensionSideOf(wheel.position), ...g } : null;
+  }).filter(Boolean);
 }
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
