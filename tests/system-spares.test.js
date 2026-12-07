@@ -291,10 +291,15 @@ test('spares only for a wheel (the build has no length for it): nothing for thos
 
 /* ------------------------------------------------------------------ the whole webhook */
 
-test('NOTHING CHANGES without spares: #1466 in log mode and in ON mode is byte for byte what origin/main (5dc6e64) produced: note, internal email, adjustments, tag, record', async () => {
+test('NOTHING CHANGES without spares: #1466 in log mode and in ON mode is byte for byte what origin/main (5dc6e64) produced: note, internal email (apart from the marked I9 build guide block added Dec 7), adjustments, tag, record', async () => {
   const golden = JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'order-1466-golden-nospares.json'), 'utf8'));
   WH(); resetSystemStockClaims();
   const now = await capture1466(INDEX);
+  // I9-BUILD-GUIDE: the ONLY difference allowed is the block between its two markers: exactly one in each internal email, removed before comparing (the block's own text is pinned in tests/system-build-guide.test.js)
+  for (const mode of ['log', 'on']) for (const e of now[mode].emails) {
+    assert.equal(e.html.split('<!-- i9-guide -->').length, 2, 'one block'); assert.equal(e.html.split('<!-- /i9-guide -->').length, 2);
+    e.html = e.html.replace(/<!-- i9-guide -->[\s\S]*?<!-- \/i9-guide -->/, '');
+  }
   assert.deepEqual(now.log, golden.log); assert.deepEqual(now.on, golden.on);
   assert.equal(golden.on.adjustments.length, 8); assert.equal(golden.log.adjustments.length, 0);
 });
