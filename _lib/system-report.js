@@ -100,10 +100,11 @@ export async function renderWheelImages(wheel, renderPng, width) {
 export function lengthsFor(wheel, lengthCalculator) { // exported for the order sheet (_lib/order-sheet.js); same function, no change
   try {
     const r = lengthCalculator(wheel.geometryInput);
-    if (r && typeof r === 'object' && isFinite(r.left) && isFinite(r.right)) {
+    if (r && typeof r === 'object' && (Number.isFinite(r.left) || Number.isFinite(r.right))) { // SYSTEM-MODEL-PICK: one side may be null (the Solix 8-spoke side is not computed)
       // round 10: a result from I9's chart also says where it came from (r.sourceText), in the internal email and the order note only
-      const sides = r.sideLabels && r.sideLabels.left && r.sideLabels.right ? `${r.sideLabels.left} ${r.left} mm, ${r.sideLabels.right} ${r.right} mm` : `Left/Rotor ${r.left} mm, Right/Drive ${r.right} mm`;
-      return { pending: false, left: r.left, right: r.right, chart: r.chart || null, extra: typeof r.note === 'string' && r.note ? r.note : null, text: `Spoke lengths (System): ${sides}${r.note ? ` (${r.note})` : ''}`, sourceText: typeof r.sourceText === 'string' ? r.sourceText : null, internalText: typeof r.internalText === 'string' ? r.internalText : null, ...(r.estimated && r.estimated.text ? { estimatedText: r.estimated.text, noteLine: `${NOTE_ESTIMATED_PREFIX} ${r.estimated.text}`, ...(checkKindOf(r.estimated) ? { checkBeforeBuilding: true, checkKind: checkKindOf(r.estimated) } : {}) } : {}) };
+      const mmText = (v) => (Number.isFinite(v) ? `${v} mm` : 'not computed');
+      const sides = r.sideLabels && r.sideLabels.left && r.sideLabels.right ? `${r.sideLabels.left} ${mmText(r.left)}, ${r.sideLabels.right} ${mmText(r.right)}` : `Left/Rotor ${mmText(r.left)}, Right/Drive ${mmText(r.right)}`;
+      return { pending: false, left: r.left, right: r.right, chart: r.chart || null, extra: typeof r.note === 'string' && r.note ? r.note : null, text: `Spoke lengths (System): ${sides}${r.note ? ` (${r.note})` : ''}`, sourceText: typeof r.sourceText === 'string' ? r.sourceText : null, internalText: typeof r.internalText === 'string' ? r.internalText : null, ...(r.estimated && r.estimated.text ? { estimatedText: r.estimated.text, noteLine: `${NOTE_ESTIMATED_PREFIX} ${r.estimated.text}`, ...(checkKindOf(r.estimated) ? { checkBeforeBuilding: true, checkKind: checkKindOf(r.estimated) } : {}) } : {}), ...(Array.isArray(r.modelLines) && r.modelLines.length ? { lines: r.modelLines.map((x) => String(x)), detailLines: (Array.isArray(r.modelDetailLines) ? r.modelDetailLines : r.modelLines).map((x) => String(x)), modelPick: r.modelPick || null } : {}), ...(!Number.isFinite(r.left) || !Number.isFinite(r.right) ? { partial: true } : {}) };
     }
     // the chart lookup says why in plain words; an injected calculator (tests) keeps the old text
     const why = lengthCalculator === calculateSystemSpokeLengths ? systemLengthsNotCalculatedText(wheel.geometryInput) : null;
@@ -212,7 +213,7 @@ function wheelHtml(w, images, imageErrors, opts) {
                 ${colorRows}
             </table>${nippleTables(w)}
             ${visual}
-            ${internal ? `<p>${lengths.pending ? `<em>${esc(lengths.text)}</em>` : (lengths.extra ? `<em>Length note: ${esc(lengths.extra)}</em>` : '')}${lengths.sourceText ? `<br><span class="caption">${esc(lengths.sourceText)}</span>` : ''}${lengths.internalText ? `<br><span class="caption">${esc(lengths.internalText)}</span>` : ''}</p>` : ''}
+            ${internal ? `<p>${lengths.pending ? `<em>${esc(lengths.text)}</em>` : (lengths.extra ? `<em>Length note: ${esc(lengths.extra)}</em>` : '')}${lengths.sourceText ? `<br><span class="caption">${esc(lengths.sourceText)}</span>` : ''}${Array.isArray(lengths.detailLines) && lengths.detailLines.length ? `<br>${lengths.detailLines.map((x) => esc(x)).join('<br>')}` : ''}${lengths.internalText ? `<br><span class="caption">${esc(lengths.internalText)}</span>` : ''}</p>` : ''}
             ${warnings}
         </div>`;
 }
@@ -234,6 +235,7 @@ function noteText(wheels, lengthsByPos) {
   return head + wheels.map((w) => [
     `${w.label.toUpperCase().padEnd(5)}  ${w.rimTitle}  /  ${w.hubModel}, ${w.hubColor}`,
     ...sideEntries(w, lengthsByPos[w.position]).map((e) => `  ${sideLine(e)}`),
+    ...(lengthsByPos[w.position] && Array.isArray(lengthsByPos[w.position].lines) ? lengthsByPos[w.position].lines.map((x) => `  ${x}`) : []), // SYSTEM-MODEL-PICK: spoke model per side, CHECK and notice lines (same lines as the internal email)
     ...(lengthsByPos[w.position] && lengthsByPos[w.position].noteLine ? [`  ${lengthsByPos[w.position].noteLine}`] : [])
   ].join('\n')).join('\n\n') + '\n';
 }

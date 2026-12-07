@@ -19,6 +19,9 @@
 import { chartLengthsForRim, CHART_SOURCE } from './i9-system-chart.js';
 import { estimatedMarker, FORMULA_ESTIMATE_TEXT, FORMULA_SOURCE_TEXT } from './rim-length-estimate.js';
 import { suppliedRimNotCalculated } from './own-parts.js'; // OWN-PARTS: wording for a customer-supplied rim
+import { formulaLengths, SYSTEM_ALLOWANCE_MM, THREAD_CONSTANT_MM } from './system-formula.js'; // SYSTEM-FORMULA (Dec 6): rims without a chart row
+import { pickSpokeModels, modelNoticeLines, sideModelLine } from './system-spoke-models.js'; // SYSTEM-MODEL-PICK (Dec 6)
+import { isCheckCell, CHECK_THREAD_OUT_TEXT } from './system-check-cells.js'; // SYSTEM-CHECK-CELLS (Dec 6)
 
 /**
  * Input: one wheel. Left = rotor (non-drive) side, right = drive side, the same convention as _lib/calculator.js.
@@ -52,12 +55,12 @@ import { suppliedRimNotCalculated } from './own-parts.js'; // OWN-PARTS: wording
  * @property {string} [sourceText]                                  "source: I9 System chart 2026, row <model> <part number>" (internal report only)
  */
 
-// I9-SYSTEM: TODO allowance mm            (System spoke seating allowance, from I9)
-export const SYSTEM_SPOKE_ALLOWANCE_MM = null;
-// I9-SYSTEM: TODO rounding rule           ('even' = round up to the next even mm like steel, or whatever I9 sells)
-export const SYSTEM_SPOKE_ROUNDING = null;
-// I9-SYSTEM: TODO effective-cross rule    (the classic straight-pull code adds 0.5 to the cross; unknown for System)
-export const SYSTEM_EFFECTIVE_CROSS_ADJUST = null;
+// I9-SYSTEM: TODO allowance mm            DONE 2026-12-06 (Jerry: 2.8 mm for every System hub, added to the geometric length; see _lib/system-formula.js)
+export const SYSTEM_SPOKE_ALLOWANCE_MM = SYSTEM_ALLOWANCE_MM;
+// I9-SYSTEM: TODO rounding rule           DONE 2026-12-06: round UP to the next whole mm (as I9 does), never to a stocked length
+export const SYSTEM_SPOKE_ROUNDING = 'up-whole-mm';
+// I9-SYSTEM: TODO effective-cross rule    DONE 2026-12-06: none; the crossing is used as I9 gives it (3.5, 3.35, 1.4), no straight-pull +0.5
+export const SYSTEM_EFFECTIVE_CROSS_ADJUST = 0;
 
 export const SYSTEM_LENGTHS_PENDING_TEXT = 'Spoke lengths for System hubs: not calculated (method pending)';
 
@@ -85,9 +88,25 @@ const r1 = (n) => Math.round(n * 10) / 10;
  * @param {SystemWheelGeometry} wheel
  * @returns {{ lengths: SystemSpokeLengths|null, reason: string|null }}
  */
-export function resolveSystemLengths(wheel) {
+export function resolveSystemLengths(wheel, lookup = chartLengthsForRim) { // lookup: tests inject chart rows that no store rim maps to (Hush 28h, the Solix gravel rims)
+  const res = resolveBase(wheel, lookup);
+  if (res.lengths) { try { decorateLengths(res.lengths, wheel || {}); } catch (e) { /* the model lines are an addition: never stop the lengths */ } }
+  return res;
+}
+
+function resolveBase(wheel, lookup = chartLengthsForRim) {
   const w = wheel || {};
-  const hit = chartLengthsForRim(w.rimVariantId);
+  const hit = lookup(w.rimVariantId);
+  // Hush 28h (TR318): the chart lists it with a 32h hub but its lengths are 5 mm longer, exactly the 28h-versus-32h gap. Do not guess: say so (Jerry, 2026-12-06).
+  if (hit && hit.row && hit.row.partNumber === 'TR318') return { lengths: null, reason: "Hush 28h: the hub label in I9's chart looks wrong", plain: "CHECK: Hush 28h (TR318): I9's chart lists this rim with a 32h hub, but its lengths fit a 28h hub. Length not computed; confirm with I9 before ordering spokes." };
+  // A rim with no row in I9's chart, or only an ESTIMATE from the nearest I9 row: the formula (Jerry, 2026-12-06). If the formula cannot run (no ERD, unknown hub or spacing) the old behavior stays: the estimate when there is one, else "not in I9's chart".
+  let formulaWhy = null;
+  if (!hit || hit.estimated) {
+    const erd = Number.isFinite(w.erd) && w.erd > 0 ? w.erd : (hit && hit.estimated && Number.isFinite(hit.estimated.erd) ? hit.estimated.erd : null);
+    const f = formulaLengths(w, { erd });
+    if (f.ok) return { lengths: formulaResult(w, f, hit), reason: null };
+    formulaWhy = f.reason;
+  }
   if (!hit) return { lengths: null, reason: REASON_NOT_IN_CHART_MAP, plain: w.rimSupplied ? suppliedRimNotCalculated(w.rimText) : "This rim is not in I9's spoke length chart, so check the lengths with I9 before ordering spokes." };   // (b)
   const row = hit.row, need = CHART_HUBS[row.hub];
   const holes = Number.isFinite(w.holes) && w.holes > 0 ? w.holes : ((w.spokes && Number(w.spokes.left) + Number(w.spokes.right)) || null);
@@ -142,6 +161,7 @@ export function resolveSystemLengths(wheel) {
   };
   if (estimated) lengths.estimated = estimated;
   if (notes.length) lengths.note = notes.join('; ');
+  if (formulaWhy && estimated) console.log(`I9-SYSTEM: ORDER #${w.orderNumber != null ? w.orderNumber : '?'}: formula not used (${formulaWhy}); the estimate from the nearest I9 row is kept`);
   if (front32) {
     // plain side words on the front so the sides cannot be misread; the source line names I9's statement; the internal-email-only line carries the geometry caveat
     lengths.sideLabels = { left: 'Disc side', right: 'Non-disc side' };
@@ -149,6 +169,47 @@ export function resolveSystemLengths(wheel) {
     lengths.internalText = "Front uses the rear 32h pair per I9. Jerry's geometry check differs by up to about 4 mm on one side; if the first real front build looks off, tell Claude.";
   }
   return { lengths, reason: null };
+}
+
+// SYSTEM-FORMULA result for a rim without a chart row (left = rotor side, right = drive side; a side that is not computed, the Solix 8-spoke side, is null).
+function formulaResult(w, f, hit) {
+  const g = f.geometry, inferred = g.notes.filter((n) => /inferred/.test(n));
+  const lengths = {
+    left: f.left, right: f.right, source: 'formula', confidence: 'formula', chart: null,
+    sourceText: `source: formula, this rim is not in I9's chart: L_geo + ${SYSTEM_ALLOWANCE_MM} mm allowance, rounded up to a whole mm (${g.notes.join('; ')})`,
+    formula: { erd: f.erd, shell: g.shell, shellId: g.shellId, allowance: SYSTEM_ALLOWANCE_MM, threadConstant: THREAD_CONSTANT_MM, detail: f.detail, fromMeta: g.fromMeta }
+  };
+  if (inferred.length) lengths.note = inferred.join('; ');
+  return lengths;
+}
+
+// SYSTEM-MODEL-PICK + SYSTEM-CHECK-CELLS: which spoke model per side, the notice lines, the CHECK lines. Adds modelPick and modelLines (short lines for the note and the report).
+function decorateLengths(L, w) {
+  const pick = pickSpokeModels({ left: L.left, right: L.right });
+  const label = w.position === 'front' ? 'Front' : 'Rear';
+  // two sets: the SHORT lines go in the order note (no chart source there, by the note's own rule), the DETAIL lines (calculated length, allowance, chart) in the internal email and the sheet
+  const lines = [], detail = [];
+  for (const side of ['left', 'right']) {
+    const spokes = w.spokes && w.spokes[side] != null ? w.spokes[side] : '?';
+    const d = L.formula && L.formula.detail && L.formula.detail[side];
+    if (d && d.notComputed) { const t = `${side === 'left' ? 'Rotor side' : 'Drive side'}: ${spokes} spokes, ${d.reason}`; lines.push(t); detail.push(t); continue; }
+    const extra = d && Number.isFinite(d.L) ? `calculated ${d.L.toFixed(2)} + ${SYSTEM_ALLOWANCE_MM}` : (L.source === 'i9-chart' ? (L.estimated ? 'estimate' : 'I9 chart') : '');
+    lines.push(sideModelLine(side, spokes, pick[side], ''));
+    detail.push(sideModelLine(side, spokes, pick[side], extra));
+  }
+  if (L.source === 'i9-chart' && !L.estimated && L.chart && L.chart.partNumber) {
+    const col = (side) => (w.position === 'front' ? (side === 'left' ? 'first' : 'second') : (side === 'right' ? 'first' : 'second'));
+    for (const side of ['left', 'right']) {
+      if (isCheckCell(L.chart.partNumber, L.chart.hub, col(side))) {
+        const who = side === 'left' ? 'Rotor' : 'Drive';
+        lines.push(`CHECK: ${who} side: ${CHECK_THREAD_OUT_TEXT}`);
+        detail.push(`CHECK: ${who} side: ${CHECK_THREAD_OUT_TEXT} (I9 chart ${L[side]} mm, predicted thread-out under 0.5 mm)`);
+      }
+    }
+  }
+  const notices = modelNoticeLines(pick, label);
+  lines.push(...notices); detail.push(...notices);
+  L.modelPick = pick; L.modelLines = lines; L.modelDetailLines = detail;
 }
 
 // Front-note wording round: the order note and internal email say WHY a wheel has no numbers, in plain words (the reason used to be in the log only).
