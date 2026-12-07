@@ -41,7 +41,7 @@ const SIDE = { rotor: { key: 'left', text: 'rotor' }, drive: { key: 'right', tex
  *   { groups: [{ color, label, model, target, count, sides: ['Front rotor', ...] }], lines: [one line per side that takes nothing] }
  * The same color + label from different sides or wheels is one group (one variant, one deduction).
  */
-export function planSystemDeduction(wheels, lengthsByPos) {
+export function planSystemDeduction(wheels, lengthsByPos, spareGroups = []) {
   const groups = new Map(), lines = [];
   for (const w of Array.isArray(wheels) ? wheels : []) {
     const lengths = lengthsByPos && lengthsByPos[w.position];
@@ -59,10 +59,17 @@ export function planSystemDeduction(wheels, lengthsByPos) {
       for (const c of list) {
         if (!(c.n > 0)) continue;
         const k = `${c.color}|${label}`;
-        const g = groups.get(k) || { color: c.color, label, model: p.model, target: p.target, count: 0, sides: [] };
-        g.count += c.n; g.sides.push(`${w.label || w.position} ${SIDE[side].text}`); groups.set(k, g);
+        const g = groups.get(k) || { color: c.color, label, model: p.model, target: p.target, count: 0, build: 0, spares: 0, sides: [] };
+        g.count += c.n; g.build += c.n; g.sides.push(`${w.label || w.position} ${SIDE[side].text}`); groups.set(k, g);
       }
     }
+  }
+  // SYSTEM-SPARES: spare spokes join the SAME color + label groups (one variant, one deduction); a group only spares ask for is new
+  for (const sg of Array.isArray(spareGroups) ? spareGroups : []) {
+    if (!sg || !(sg.count > 0)) continue;
+    const k = `${sg.color}|${sg.label}`;
+    const g = groups.get(k) || { color: sg.color, label: sg.label, model: sg.model, target: sg.target, count: 0, build: 0, spares: 0, sides: [] };
+    g.count += sg.count; g.spares += sg.count; g.sides.push(...(sg.sides || [])); groups.set(k, g);
   }
   return { groups: [...groups.values()], lines };
 }
@@ -102,9 +109,11 @@ async function addTag(gql, orderGid, tag) {
   const errs = (d && d.tagsAdd && d.tagsAdd.userErrors) || [];
   if (errs.length) throw new Error(errs.map((e) => e.message).join('; '));
 }
-async function writeRecord(gql, orderGid, items) {
+async function writeRecord(gql, orderGid, items, spareLines = null) {
+  // v1 (no spares): { v: 1, items }. v2 (the order took spares too): items also carry build and spares counts, plus the spares lines (ids) for a later order-edit step. The restock reads count, inventoryItemId, color, label only.
+  const body = spareLines ? { v: 2, items, spareLines } : { v: 1, items };
   const d = await gql(`mutation systemStockRecord($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`,
-    { m: [{ ownerId: orderGid, namespace: RECORD_NAMESPACE, key: RECORD_KEY, type: 'json', value: JSON.stringify({ v: 1, items }) }] });
+    { m: [{ ownerId: orderGid, namespace: RECORD_NAMESPACE, key: RECORD_KEY, type: 'json', value: JSON.stringify(body) }] });
   const errs = (d && d.metafieldsSet && d.metafieldsSet.userErrors) || [];
   if (errs.length) throw new Error(errs.map((e) => e.message).join('; '));
 }
@@ -128,17 +137,22 @@ export function resetSystemStockClaims() { claims.clear(); }
  *   table  : one row per color + label { color, label, model, count, before, after, status } status: 'would take' | 'took' | 'FAILED' | 'no variant'
  *   alerts : entries for the "Order these spokes" section (notDeducted true in log mode)
  */
-export async function runSystemStock({ order, wheels, lengthsByPos, gql, mode = systemStockMode(), locationId, log = console.log, record = null }) {
+export async function runSystemStock({ order, wheels, lengthsByPos, gql, mode = systemStockMode(), locationId, log = console.log, record = null, spares = null }) {
   const out = { mode, lines: [], table: [], alerts: [], taken: [], skipped: null };
   try {
     if (mode === 'off') { out.skipped = 'off'; return out; }
     const gid = order && (order.admin_graphql_api_id || (order.id != null ? gidOf('Order', order.id) : null));
     const n = order && order.order_number != null ? order.order_number : '?';
-    const plan = planSystemDeduction(wheels, lengthsByPos);
+    // SYSTEM-SPARES: spares = { mode: 'off'|'log'|'on', plan } from _lib/system-spares.js. They join the build's groups (ONE adjustment per variant) when the spares switch is "on", or when this whole step
+    // is a log run (stock mode log: it shows what ON would do). With stock "on" and spares "log" the build is taken and the spares are only listed as "would take" rows.
+    const sp = spares && spares.mode !== 'off' && spares.plan && Array.isArray(spares.plan.groups) && spares.plan.groups.length ? spares : null;
+    const mergeSpares = !!sp && (sp.mode === 'on' || mode !== 'on');
+    const logOnlyGroups = sp && !mergeSpares ? sp.plan.groups : [];
+    const plan = planSystemDeduction(wheels, lengthsByPos, mergeSpares ? sp.plan.groups : []);
     out.lines.push(...plan.lines);
-    if (!plan.groups.length) { log(`${LOG}: order #${n}: nothing to take (${plan.lines.length} side(s) without a stocked length)`); return out; }
+    if (!plan.groups.length && !logOnlyGroups.length) { log(`${LOG}: order #${n}: nothing to take (${plan.lines.length} side(s) without a stocked length)`); return out; }
     const loc = locationId ? gidOf('Location', locationId) : null;
-    if (mode === 'on') {
+    if (mode === 'on' && plan.groups.length) {
       if (!gid) { out.lines.push('System spoke stock: the order id is missing, nothing was taken'); return out; }
       if (!loc) { out.lines.push('System spoke stock: no location id, nothing was taken'); return out; }
       if (!claimSystemStock('create:' + gid)) { out.skipped = 'duplicate (claim)'; log(`${LOG}: order #${n} already being handled (duplicate delivery); nothing taken`); return out; }
@@ -148,7 +162,7 @@ export async function runSystemStock({ order, wheels, lengthsByPos, gql, mode = 
     }
     const took = [];
     for (const g of plan.groups) {
-      const row = { color: g.color, label: g.label, model: g.model, count: g.count, before: null, after: null, status: 'no variant' };
+      const row = { color: g.color, label: g.label, model: g.model, count: g.count, before: null, after: null, status: 'no variant', ...(g.spares > 0 ? { build: g.build, spares: g.spares } : {}) };
       out.table.push(row);
       let v = null;
       try { v = await findSystemVariant(gql, g.color, g.label); }
@@ -158,13 +172,13 @@ export async function runSystemStock({ order, wheels, lengthsByPos, gql, mode = 
       if (mode !== 'on') {
         row.status = 'would take';
         log(`${LOG} LOG: order #${n}: would take ${g.count} from ${g.color} / ${g.label} (before ${row.before}, after ${row.after})`);
-        if (record) await record({ kind: 'system-order', result: 'would take', order: '#' + n, color: g.color, label: g.label, count: g.count, before: row.before, after: row.after });
+        if (record) await record({ kind: 'system-order', result: 'would take', order: '#' + n, color: g.color, label: g.label, count: g.count, before: row.before, after: row.after, ...(g.spares > 0 ? { spares: g.spares } : {}) });
       } else {
         try {
           await adjust(gql, loc, v.inventoryItem.id, -g.count, gid);
-          row.status = 'took'; took.push({ variantId: v.id, inventoryItemId: v.inventoryItem.id, count: g.count, color: g.color, label: g.label });
+          row.status = 'took'; took.push({ variantId: v.id, inventoryItemId: v.inventoryItem.id, count: g.count, color: g.color, label: g.label, ...(g.spares > 0 ? { build: g.build, spares: g.spares } : {}) });
           log(`${LOG}: order #${n}: took ${g.count} from ${g.color} / ${g.label} (before ${row.before}, after ${row.after})`);
-          if (record) await record({ kind: 'system-order', result: 'took', order: '#' + n, color: g.color, label: g.label, count: g.count, before: row.before, after: row.after });
+          if (record) await record({ kind: 'system-order', result: 'took', order: '#' + n, color: g.color, label: g.label, count: g.count, before: row.before, after: row.after, ...(g.spares > 0 ? { spares: g.spares } : {}) });
         } catch (e) {
           row.status = 'FAILED'; row.after = row.before;
           out.lines.push(`System spoke stock FAILED: ${g.count} x ${g.color} ${g.label} were NOT taken (${e.message}). Take them off by hand.`);
@@ -175,9 +189,22 @@ export async function runSystemStock({ order, wheels, lengthsByPos, gql, mode = 
       const a = makeAlert({ product: (v.product && v.product.title) || 'Industry Nine SYSTEM Spokes', color: g.color, label: g.label, before: row.before, after: row.after, thresholdValue: v.threshold && v.threshold.value, monitoringValue: v.monitoring && v.monitoring.value, notDeducted: mode !== 'on' });
       if (a) out.alerts.push(a);
     }
+    // SYSTEM-SPARES, spares switch "log" while stock is "on": the spares are read and listed, never taken, no alert, no record
+    for (const g of logOnlyGroups) {
+      const row = { color: g.color, label: g.label, model: g.model, count: g.count, before: null, after: null, status: 'no variant', build: 0, spares: g.count, logOnly: true };
+      out.table.push(row);
+      try {
+        const v = await findSystemVariant(gql, g.color, g.label);
+        if (!v) { out.lines.push(`No stock variant for ${g.color} ${g.label} (spares)`); continue; }
+        row.before = Number(v.inventoryQuantity); row.after = row.before - g.count; row.status = 'would take (spares, log)';
+        log(`${LOG} LOG: order #${n}: would take ${g.count} spares from ${g.color} / ${g.label} (before ${row.before}, after ${row.after})`);
+        if (record) await record({ kind: 'system-order', result: 'would take', order: '#' + n, color: g.color, label: g.label, count: g.count, before: row.before, after: row.after, spares: g.count });
+      } catch (e) { out.lines.push(`System spoke stock: could not read ${g.color} ${g.label} for spares (${e.message})`); row.status = 'FAILED'; }
+    }
     out.taken = took;
     if (mode === 'on' && took.length) {
-      try { await writeRecord(gql, gid, took); }
+      const spareLines = took.some((t) => t.spares > 0) && sp && sp.plan ? sp.plan.lineIds : null;
+      try { await writeRecord(gql, gid, took, spareLines); }
       catch (e) { out.lines.push(`System spoke stock: what was taken could not be saved on the order (${e.message}); if the order is cancelled, put the spokes back by hand`); log(`${LOG}: order #${n}: record not written: ${e.message}`); }
     }
   } catch (error) {
@@ -235,7 +262,7 @@ export function systemStockHtml(result) {
   if (!result || result.mode === 'off' || (!result.table.length && !result.lines.length)) return '';
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const head = result.mode === 'on' ? 'System spoke stock' : 'System spoke stock (log only: nothing was deducted)';
-  const rows = result.table.map((r) => `<li>${esc(r.status)}: ${r.count} from ${esc(r.color)} / ${esc(r.label)}${r.before != null ? ` (before ${r.before}, after ${r.after})` : ''}</li>`).join('');
+  const rows = result.table.map((r) => `<li>${esc(r.status)}: ${r.count}${r.spares > 0 && !r.logOnly ? ` (${r.build} build + ${r.spares} spares)` : ''} from ${esc(r.color)} / ${esc(r.label)}${r.before != null ? ` (before ${r.before}, after ${r.after})` : ''}</li>`).join('');
   const lines = result.lines.map((l) => `<li>${esc(l)}</li>`).join('');
   return `<div style="background-color:#EEF2F7;padding:10px;border-radius:3px;margin:10px 0"><strong>${esc(head)}</strong><ul style="margin:6px 0 0 18px">${rows}${lines}</ul></div>`;
 }

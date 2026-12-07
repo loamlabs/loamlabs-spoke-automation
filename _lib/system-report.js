@@ -19,6 +19,7 @@ import { calculateSystemSpokeLengths, SYSTEM_LENGTHS_PENDING_TEXT, SYSTEM_LENGTH
 import { resendTimeoutMs } from './http-timeout.js';
 import { checkKindOf, checkBeforeBuildingLines } from './rim-length-estimate.js';
 import { buildI9OrderList } from './i9-order-list.js'; // I9 ORDER LIST (internal email only, never the order note)
+import { planSpares, sparesHtml, sparesNoteText } from './system-spares.js'; // SYSTEM-SPARES: spare spokes the customer added (nothing here when the order has none)
 
 export const IMAGE_WIDTH_PX = 600;
 const TIMES_HTML = '&times;';    // email HTML (entity: safe whatever charset the client assumes)
@@ -259,9 +260,12 @@ export async function buildSystemReport(o) {
     images.push(...r.images); imageErrors.push(...r.errors);
   }
   const orderNumber = orderNumberOf(orderData);
+  // SYSTEM-SPARES: the customer's spare spokes, split per side from the lengths just computed. Pure; an order without spares lines gets an empty plan and every output below is unchanged.
+  const sparesPlan = planSpares({ orderData, wheels, lengthsByPos, env: o.env || process.env, mode: o.sparesMode });
+  const sparesBlock = sparesHtml(sparesPlan);
   // I9 ORDER LIST: what to buy from I9 for this order, with the cart link. Internal email only; a problem building it shows as a red line, never stops the report.
   let i9 = null, i9Html = '';
-  try { i9 = buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe }); i9Html = i9.html; }
+  try { i9 = buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe, spares: sparesPlan.i9Items }); i9Html = i9.html; }
   catch (e) { console.error(`I9-SYSTEM: the I9 order list could not be built for order #${orderNumber}:`, e); i9Html = `<div class="wheel-section"><p class="failed">The I9 ORDER LIST could not be built (${esc(e && e.message)}). The rest of the report is complete.</p></div>`; }
   // an order with a wheel whose estimate carries "may be up to 4 mm long" (32 variants): one red line at the top of the internal email, naming the wheel(s) (Jerry, 2026-11-15); the I9 list repeats it
   const checkLines = checkBeforeBuildingLines(wheels.filter((w) => lengthsByPos[w.position] && lengthsByPos[w.position].checkBeforeBuilding).map((w) => ({ position: w.position, kind: lengthsByPos[w.position].checkKind })));
@@ -291,7 +295,7 @@ export async function buildSystemReport(o) {
                     <p>Wheels with custom colors: ${multi} of ${wheels.length}. System spokes are one bundle per wheel; no length-variant inventory is deducted.</p>
                     <p><em>${esc(SYSTEM_LENGTHS_PENDING_TEXT.split(':')[0])}: ${Object.values(lengthsByPos).every((l) => l.pending) ? 'NOT CALCULATED, see each wheel for the reason' : 'see each wheel'}</em></p>
                 </div>
-${i9Html}
+${sparesBlock}${i9Html}
                 ${wheels.map((w) => wheelHtml(w, images, imageErrors, { internal: true, lengths: lengthsByPos[w.position] })).join('')}
                 <p class="caption">Images: every spoke is drawn at full color; geometry and lacing are the Spoke Color Studio's own.</p>
             </div>
@@ -301,11 +305,12 @@ ${i9Html}
   return {
     subject: `I9 System Build Report for Order #${orderNumber} (spoke colors)`,
     html,
-    note: noteText(wheels, lengthsByPos),
+    note: noteText(wheels, lengthsByPos) + (sparesNoteText(sparesPlan) ? '\n' + sparesNoteText(sparesPlan) : ''),
     wheels, images, imageErrors,
     i9OrderList: i9, // { text, html, linkUrl, link, linkAdds, thomasText, ... } or null
     warnings: wheels.flatMap((w) => w.warnings),
-    lengths: lengthsByPos
+    lengths: lengthsByPos,
+    spares: sparesPlan // SYSTEM-SPARES: { mode, present, rows, groups, problems, i9Items, lineIds, other }
   };
 }
 

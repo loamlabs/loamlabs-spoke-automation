@@ -57,14 +57,14 @@ function spareColorOf(recipe, w, side) {
 }
 
 const mmText = (mm) => `${mm} mm`;
-const fmtEntry = (e) => `${e.color} ${e.n}${e.spare ? ` +${e.spare} spare = ${e.qty}` : ''}`;
+const fmtEntry = (e) => (e.cust ? `${e.color} ${e.n}${e.spare ? ` +${e.spare} spare` : ''} +${e.cust} customer spare${e.cust === 1 ? '' : 's'} = ${e.qty}` : `${e.color} ${e.n}${e.spare ? ` +${e.spare} spare = ${e.qty}` : ''}`);
 const stockNote = (row, date) => (row && row.available === false ? ` (listed as out of stock on ${date})` : '');
 
 /**
  * @param {{ wheels: object[], lengthsByPos: object, orderNumber: string|number, recipe?: object, snapshot?: object }} o  wheels = systemWheels() output; lengthsByPos = the report's lengths per wheel
  * @returns {{ text: string, html: string, linkUrl: string|null, link: Array<{variantId:number, qty:number, mm:number, color:string, available:boolean}>, linkAdds: string, totals: object, thomasText: string|null, blocks: object }}
  */
-export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {}, snapshot = SNAPSHOT, scope = 'system' }) {
+export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {}, snapshot = SNAPSHOT, scope = 'system', spares = [] }) {
   if (scope === 'parts') return buildI9PartsList({ wheels, orderNumber }); // Standard orders: hubs and rims only (wheels = i9PartsWheels() output); the System path below is untouched
   const date = snapshot.source.date;
   const linkMap = new Map();   // variantId -> { variantId, qty, spares, mm, color, row }
@@ -76,14 +76,19 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
       const mm = l && !l.pending && isFinite(side === 'rotor' ? l.left : l.right) ? (side === 'rotor' ? l.left : l.right) : null;
       const spare = spareColorOf(recipe, w, side);
       const entries = w.counts[side].map((c) => ({ color: c.color, n: c.n, spare: c.color === spare.color ? SPARES_PER_SIDE : 0, qty: c.n + (c.color === spare.color ? SPARES_PER_SIDE : 0) }));
+      // SYSTEM-SPARES: spare spokes the CUSTOMER ordered (already split per side by _lib/system-spares.js) are added on top, marked as their own kind
+      for (const x of (Array.isArray(spares) ? spares : []).filter((s) => s && s.position === w.position && s.side === side && s.n > 0)) {
+        const e = entries.find((q) => q.color === x.color);
+        if (e) { e.cust = (e.cust || 0) + x.n; e.qty += x.n; } else entries.push({ color: x.color, n: 0, spare: 0, qty: x.n, cust: x.n });
+      }
       const row = { w, side, mm, spare, entries, dealer: [], other: [] };
       for (const e of entries) {
         if (mm == null) continue;
         const hit = findDealerSpoke({ mm, color: e.color, hubModel: w.hubModel, snapshot });
         if (hit.found) {
           row.dealer.push({ ...e, row: hit.row });
-          const cur = linkMap.get(hit.row.variantId) || { variantId: hit.row.variantId, qty: 0, spares: 0, mm, color: hit.row.color, row: hit.row };
-          cur.qty += e.qty; cur.spares += e.spare; linkMap.set(hit.row.variantId, cur);
+          const cur = linkMap.get(hit.row.variantId) || { variantId: hit.row.variantId, qty: 0, spares: 0, cust: 0, mm, color: hit.row.color, row: hit.row };
+          cur.qty += e.qty; cur.spares += e.spare; cur.cust += e.cust || 0; linkMap.set(hit.row.variantId, cur);
         } else {
           row.other.push({ ...e, why: hit });
           const byColor = cMap.get(mm) || new Map(); byColor.set(e.color, (byColor.get(e.color) || 0) + e.qty); cMap.set(mm, byColor);
@@ -94,8 +99,8 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
   }
   const link = [...linkMap.values()].sort((a, b) => a.mm - b.mm || a.color.localeCompare(b.color));
   const linkUrl = link.length ? `${I9_CART_BASE}${link.map((x) => `${x.variantId}:${x.qty}`).join(',')}` : null;
-  const totalSpokes = link.reduce((s, x) => s + x.qty, 0), totalSpares = link.reduce((s, x) => s + x.spares, 0);
-  const linkAdds = link.map((x) => `${x.qty} x ${mmText(x.mm)} ${x.color}${stockNote(x.row, date)}`).join(', ') + ` (total ${totalSpokes} spokes, includes ${totalSpares} spares)`;
+  const totalSpokes = link.reduce((s, x) => s + x.qty, 0), totalSpares = link.reduce((s, x) => s + x.spares, 0), totalCust = link.reduce((s, x) => s + (x.cust || 0), 0);
+  const linkAdds = link.map((x) => `${x.qty} x ${mmText(x.mm)} ${x.color}${stockNote(x.row, date)}`).join(', ') + ` (total ${totalSpokes} spokes, includes ${totalSpares} spares${totalCust ? ` and ${totalCust} customer spares` : ''})`;
   const baseText = (r) => (r.spare.text ? `  (${r.spare.text})` : '');
   // an estimated length (rim not in I9's chart: lengths from the nearest I9 rim) is marked on every line of that wheel's sides, in block B and C
   const estTag = (r) => { const l = lengthsByPos[r.w.position]; return l && !l.pending && l.estimatedText ? `  [length ${l.estimatedText}]` : ''; };
@@ -172,7 +177,7 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
     return out;
   };
   const sideOut = (r) => ({ position: r.w.position, side: r.side, lengthMm: r.mm, baseColor: r.spare.color || null, baseColorNote: r.spare.text || null });
-  const entryOut = (e) => ({ color: e.color, n: e.n, spare: e.spare, qty: e.qty });
+  const entryOut = (e) => ({ color: e.color, n: e.n, spare: e.spare, qty: e.qty, ...(e.cust ? { customerSpares: e.cust } : {}) });
   const perWheel = (line) => { const m = /^\s{3}([A-Za-z]+): (.*)$/.exec(line); return m ? { position: m[1].toLowerCase(), text: m[2] } : null; };
   const sections = {
     prebuilt: { lines: block('A'), none: !solid.length, wheels: solid.map((w) => ({ position: w.position, color: w.counts.all[0].color })) },
@@ -180,7 +185,7 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
       lines: block('B'),
       sides: bRows.map((r) => ({ ...sideOut(r), entries: r.dealer.map((e) => ({ ...entryOut(e), outOfStock: !!(e.row && e.row.available === false) })) })),
       noLength: noLen.map((r) => ({ ...sideOut(r), entries: r.entries.map(entryOut) })),
-      cartLink: linkUrl ? { url: linkUrl, adds: linkAdds, totals: { spokes: totalSpokes, spares: totalSpares }, items: link.map((x) => ({ variantId: x.variantId, qty: x.qty, spares: x.spares, lengthMm: x.mm, color: x.color, available: x.row.available })) } : null
+      cartLink: linkUrl ? { url: linkUrl, adds: linkAdds, totals: { spokes: totalSpokes, spares: totalSpares, ...(totalCust ? { customerSpares: totalCust } : {}) }, items: link.map((x) => ({ variantId: x.variantId, qty: x.qty, spares: x.spares, ...(x.cust ? { customerSpares: x.cust } : {}), lengthMm: x.mm, color: x.color, available: x.row.available })) } : null
     },
     orderByEmail: {
       lines: block('C'), to: 'Thomas Ward',
@@ -202,7 +207,7 @@ export function buildI9OrderList({ wheels, lengthsByPos, orderNumber, recipe = {
                 </div>`;
   return {
     text, html, linkUrl, link: link.map((x) => ({ variantId: x.variantId, qty: x.qty, mm: x.mm, color: x.color, available: x.row.available })), linkAdds: link.length ? linkAdds : null,
-    totals: { spokes: totalSpokes, spares: totalSpares }, thomasText, snapshotDate: date,
+    totals: { spokes: totalSpokes, spares: totalSpares, ...(totalCust ? { customerSpares: totalCust } : {}) }, thomasText, snapshotDate: date,
     blocks: { solid: solid.map((w) => w.position), dealerSides: bRows.length, otherSides: cRows.length, noLength: noLen.length },
     sections
   };
