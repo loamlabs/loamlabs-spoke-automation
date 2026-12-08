@@ -39,7 +39,7 @@ export function loadMockShopify() {
 // fetch() stand-in for the Shopify Admin GraphQL API and the Resend REST API.
 export function createMock(mockData) {
   const data = mockData || { metafields: {}, variantColors: ['Black', 'Silver', 'White Berd', 'Black Berd'], variantLengths: [230, 330] };
-  const calls = { kitQueries: [], metafieldQueries: [], variantQueries: [], inventoryAdjustments: [], notes: [], locationQueries: [], restEmails: [], orderNoteQueries: [], stockReads: [], tagAdds: [], records: [], other: [] };
+  const calls = { longFeeQueries: [], kitQueries: [], metafieldQueries: [], variantQueries: [], inventoryAdjustments: [], notes: [], locationQueries: [], restEmails: [], orderNoteQueries: [], stockReads: [], tagAdds: [], records: [], other: [] };
   // Shopify's live order notes: seeded from the delivered order, overwritten by orderUpdate, read by the orderNote query (the idempotency guard).
   const state = { orderNotes: {}, failOrderNoteQuery: false, tags: {}, records: {}, failAdjust: false };
   const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
@@ -64,6 +64,7 @@ export function createMock(mockData) {
       });
       return json({ data: { nodes } });
     }
+    if (q.includes('longSpokeFeeProduct')) { calls.longFeeQueries.push(body.variables.handle); return json({ data: { productByHandle: data.longSpokeFee || null } }); } // LONG-SPOKE-FEE: data.longSpokeFee = the fee product as Shopify returns it
     if (q.includes('getKitVariants')) { // HUB-KIT-NOTE: kit variants named by a hub variant (data.kitVariants: { gid: { title, sku, product } }); unknown ids come back null
       calls.kitQueries.push(body.variables.ids);
       return json({ data: { nodes: body.variables.ids.map((id) => { const k = (data.kitVariants || {})[id]; return k ? { id, title: k.title, sku: k.sku, product: { title: k.product } } : null; }) } });
