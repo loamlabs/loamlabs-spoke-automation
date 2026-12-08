@@ -1,5 +1,6 @@
 // What the app makes for spares lines WITHOUT a side (`_spare_side` absent): every output, as a sha256 per scenario and field.
-// tests/fixtures/spares-legacy-golden-main.json was captured with this file from origin/main c59b5f0 (BEFORE sides existed): lines without a side must stay byte for byte the same.
+// tests/fixtures/spares-legacy-golden-main.json was captured with this file from c59b5f0 (BEFORE sides existed) with the I9 build guide taken out again: lines without a side must stay byte for byte the same.
+// (Dec 8, guide removal: only the email and order-sheet entries changed in the file; notes, plans, I9 lists, stock and records are the same hashes as before.)
 // Capture again: `node tests/helpers/golden-spares-legacy.mjs <out.json>` (run it inside the checkout whose behavior you want to record).
 import fs from 'node:fs';
 import path from 'node:path';
