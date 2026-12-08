@@ -29,6 +29,7 @@ import { systemStockMode, runSystemStock, restockSystemOrder, systemStockHtml } 
 import { spareSpokesMode, readSpareLines, looksLikeSpares, buildSparesOnlyEmail } from '../_lib/system-spares.js'; // SYSTEM-SPARES: spare spokes a customer added (log by default; nothing happens without spares lines)
 import { computeStockAlerts, addStockAlertSection } from '../_lib/stock-alerts.js'; // SPOKE-STOCK-ALERTS: "Order these spokes" in the builder email
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
+import { LONG_FEE_QUERY, LONG_FEE_HANDLE, parseFeeSetting, checkLongSpokeFee, addCutToOrderSection } from '../_lib/long-spoke-fee.js'; // LONG-SPOKE-FEE: fee line cross-check and the "Cut to order" block (builder email only)
 
 // --- Vercel Config ---
 // maxDuration: 30 seconds for this function (the Node.js /api config export). Every outbound call has its own shorter limit (_lib/http-timeout.js).
@@ -95,6 +96,18 @@ const KIT_VARIANTS_QUERY = `query getKitVariants($ids: [ID!]!) { nodes(ids: $ids
 async function lookupKitVariants(ids) {
     const data = await shopifyAdminApiQuery(KIT_VARIANTS_QUERY, { ids });
     return (data && Array.isArray(data.nodes)) ? data.nodes : [];
+}
+
+// LONG-SPOKE-FEE: the setting (fee, vendor, "applies above" length) from the store product. Never throws: no answer = "unreadable", which the check reports instead of guessing.
+async function readLongSpokeFeeSetting() {
+    try {
+        const data = await shopifyAdminApiQuery(LONG_FEE_QUERY, { handle: LONG_FEE_HANDLE }, 2);
+        if (!data || data.productByHandle === undefined) return { readable: false, reason: 'the store gave no answer' };
+        return parseFeeSetting(data.productByHandle);
+    } catch (error) {
+        console.warn('LONG-SPOKE-FEE: the fee product could not be read:', error.message);
+        return { readable: false, reason: 'the store request failed' };
+    }
 }
 
 async function fetchComponentData(buildRecipe) {
@@ -633,6 +646,14 @@ async function handleOrderCreate(orderData) {
                 }
                 // NIPPLES-ROW: display only (a "Nipples" row in the key inputs of a studio build's wheel whose nipples are one color); mixed wheels have their own nipple section
                 if (standardExtra) { try { attachNippleRows(buildReport, buildRecipe, standardExtra.wheels); } catch (error) { console.error("🚨 NIPPLES-ROW: could not add the nipple rows:", error); } }
+
+                // LONG-SPOKE-FEE: every Standard build. A missing, extra or wrong fee line goes to the red box and the subject (report.attention), the spokes over the length to the
+                // "Cut to order" block. Email only: nothing here is added to the order note (the customer reads it), and lengths and stock were decided above.
+                try {
+                    const long = checkLongSpokeFee({ orderData, buildRecipe, buildReport, componentData, setting: await readLongSpokeFeeSetting() });
+                    if (long.notices.length) buildReport.attention = [...(buildReport.attention || []), ...long.notices];
+                    if (long.cuts.length) buildReport.cutToOrder = long.cuts;
+                } catch (error) { console.error('LONG-SPOKE-FEE: step skipped:', error); }
 
                 // --- NOTE PRESERVATION LOGIC ---
                 let finalNote = formatNote(buildReport);
@@ -1356,6 +1377,7 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
         </html>
     `;
     if (options && options.noteFailure) emailHtml = addNoteFailureNotice(emailHtml, options.noteFailure);
+    emailHtml = addCutToOrderSection(emailHtml, report.cutToOrder); // LONG-SPOKE-FEE: "Cut to order" (under "Order these spokes")
     emailHtml = addStockAlertSection(emailHtml, report.stockAlerts); // SPOKE-STOCK-ALERTS: "Order these spokes" (under the red check box, above the report)
     emailHtml = addAttentionNotice(emailHtml, report.attention); // ORDER-CHECK-FLAGS
     emailHtml = addHubWarningNotice(emailHtml, report.hubWarnings, escapeText); // HUB-KIT-NOTE: yellow, not an error, no subject change
