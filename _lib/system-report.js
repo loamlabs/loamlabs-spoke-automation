@@ -19,7 +19,6 @@ import { calculateSystemSpokeLengths, SYSTEM_LENGTHS_PENDING_TEXT, SYSTEM_LENGTH
 import { resendTimeoutMs } from './http-timeout.js';
 import { checkKindOf, checkBeforeBuildingLines } from './rim-length-estimate.js';
 import { buildI9OrderList } from './i9-order-list.js'; // I9 ORDER LIST (internal email only, never the order note)
-import { buildGuideHtml } from './system-build-guide.js'; // I9-BUILD-GUIDE: tension, truing and lacing lines (internal email only)
 import { planSpares, sparesHtml, sparesNoteText } from './system-spares.js'; // SYSTEM-SPARES: spare spokes the customer added (nothing here when the order has none)
 
 export const IMAGE_WIDTH_PX = 600;
@@ -297,7 +296,7 @@ export async function buildSystemReport(o) {
                     <p><em>${esc(SYSTEM_LENGTHS_PENDING_TEXT.split(':')[0])}: ${Object.values(lengthsByPos).every((l) => l.pending) ? 'NOT CALCULATED, see each wheel for the reason' : 'see each wheel'}</em></p>
                 </div>
 ${sparesBlock}${i9Html}
-                ${wheels.map((w) => wheelHtml(w, images, imageErrors, { internal: true, lengths: lengthsByPos[w.position] })).join('')}${buildGuideHtml({ wheels, lengthsByPos, recipe })}
+                ${wheels.map((w) => wheelHtml(w, images, imageErrors, { internal: true, lengths: lengthsByPos[w.position] })).join('')}
                 <p class="caption">Images: every spoke is drawn at full color; geometry and lacing are the Spoke Color Studio's own.</p>
             </div>
         </body>
