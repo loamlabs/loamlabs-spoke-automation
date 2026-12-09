@@ -116,9 +116,9 @@ test('timeouts, webhook: every Shopify call hangs (note read, metafields, note w
 
 /* ------------------------------------------------------------------ 2. function duration */
 
-test('duration: api/index.js and the staff test endpoint export maxDuration 30 in the Node.js /api config (and index.js keeps bodyParser off)', async () => {
+test('duration: api/index.js exports maxDuration 60 (slip pictures wait for Shopify; was 30) and the staff test endpoint 30, in the Node.js /api config (and index.js keeps bodyParser off)', async () => {
   const idx = await import(pathToFileURL(INDEX).href);
-  assert.equal(idx.config.maxDuration, 30);
+  assert.equal(idx.config.maxDuration, 60);
   assert.equal(idx.config.api.bodyParser, false);
   const t = await import(pathToFileURL(path.resolve(path.dirname(INDEX), 'test-system-email.js')).href);
   assert.equal(t.config.maxDuration, 30);
