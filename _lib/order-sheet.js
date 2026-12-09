@@ -21,7 +21,6 @@ import { buildI9OrderList, i9PartsWheels } from './i9-order-list.js';
 import { geometry } from './studio-geometry.js';
 import { numberSpokes, numberingFor } from './spoke-numbering.js';
 import { checkBeforeBuildingLines } from './rim-length-estimate.js';
-import { buildGuide, GUIDE_HEADING } from './system-build-guide.js'; // I9-BUILD-GUIDE: the same lines as the internal email, per wheel
 import { planSpares } from './system-spares.js'; // SYSTEM-SPARES: the customer's spare spokes, so a recalculated I9 list counts them as the email does
 
 // 1: PR 1 / PR 2. 2: adds `orderList` (+ orderListStatus, orderListNote). 3: the PR 1 field `i9OrderList` is gone (its data is in `orderList`: text, cartLink, cartLinkAdds, orderByEmailText, snapshotDate).
@@ -102,23 +101,6 @@ function wheelEntry(w, lengths, extra = {}, numbering) {
   };
 }
 
-// I9-BUILD-GUIDE: `guide` on each System wheel and `guideHeading` on the sheet, only when there is something to say. Internal (the sheet is the builder's, never the customer's).
-// Built by the same function as the email block. Any error leaves BOTH keys out; the sheet is still built.
-function attachGuide(sheet, wheels, lengthsByPos, recipe, builder) {
-  try {
-    const found = builder({ wheels, lengthsByPos, recipe }).filter((g) => g && Array.isArray(g.lines) && g.lines.length);
-    const parts = found.map((g) => ({ position: g.position, guide: { title: String(g.title), lines: g.lines.map(String), side: g.side } }));
-    let attached = 0;
-    for (const p of parts) {
-      const wheel = sheet.wheels.find((w) => w.position === p.position);
-      if (wheel) { wheel.guide = p.guide; attached += 1; }
-    }
-    if (attached) sheet.guideHeading = GUIDE_HEADING;
-  } catch (e) {
-    console.warn('I9-BUILD-GUIDE: not added to the order sheet:', e && e.message);
-  }
-}
-
 /**
  * @param {{ orderData: object, componentData?: Map|null, buildReport?: object|null, calculatedAt?: string, lengthCalculator?: Function, mode?: 'recalculated'|'as-sent', systemReport?: { wheels: Array, lengths: object } }} o
  *   mode: 'recalculated' (default: the sheet the endpoint rebuilds on demand) or 'as-sent' (the copy the webhook saves; the label then reads "as sent on <date>").
@@ -165,7 +147,6 @@ export function buildOrderSheet(o) {
     const lengthsByPos = {};
     for (const w of wheels) lengthsByPos[w.position] = pre ? pre.lengths[w.position] : lengthsFor(w, lengthCalculator);
     sheet.wheels = wheels.map((w) => wheelEntry(w, lengthsOfSheet(lengthsByPos[w.position]), {}, numbering));
-    attachGuide(sheet, wheels, lengthsByPos, recipe, (o && o.guideBuilder) || buildGuide);
     const checkItems = wheels.filter((w) => { const l = lengthsByPos[w.position]; return l && !l.pending && l.checkBeforeBuilding; }).map((w) => ({ position: w.position, kind: lengthsByPos[w.position].checkKind }));
     // an order with a wheel whose estimated length "may be up to 4 mm long on the non-drive side" (the 32 offset-flagged variants): the same line as the top of the I9 order list and the internal email,
     // as `checkBeforeBuilding` and first in `orderChecks` (the sheet's list of order-level flags). The key exists ONLY then, so every other sheet is byte for byte what it was. Internal only (Jerry, 2026-11-15).

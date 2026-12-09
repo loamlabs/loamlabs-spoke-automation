@@ -261,7 +261,7 @@ test('Standard sheet WITH the Studio key: the counts and the ratio come from the
 });
 
 test('System sheets are unchanged by this: the same keys on the sheet and on every wheel, no countsNote, ratio and counts as before', () => {
-  const WHEEL_KEYS = ['position', 'label', 'hubModel', 'hubTitle', 'hubVariantTitle', 'hubColor', 'freehub', 'rimTitle', 'spokeCountLabel', 'total', 'ratio', 'highSide', 'lowSide', 'sides', 'lengths', 'counts', 'isMultiColor', 'spokes', 'lists', 'images', 'redraw', 'supplied', 'warnings', 'guide']; // 'guide' (Dec 7): the I9 build guide on System wheels (tests/order-sheet-guide.test.js)
+  const WHEEL_KEYS = ['position', 'label', 'hubModel', 'hubTitle', 'hubVariantTitle', 'hubColor', 'freehub', 'rimTitle', 'spokeCountLabel', 'total', 'ratio', 'highSide', 'lowSide', 'sides', 'lengths', 'counts', 'isMultiColor', 'spokes', 'lists', 'images', 'redraw', 'supplied', 'warnings'];
   const s = buildOrderSheet({ orderData: order1466(), calculatedAt: AT });
   for (const w of s.wheels) { assert.deepEqual(Object.keys(w), WHEEL_KEYS); assert.equal('countsNote' in w, false); }
   assert.deepEqual(s.wheels.map((w) => [w.total, w.spokeCountLabel, w.ratio, w.sides.drive.count, w.sides.rotor.count]), [[28, '28h (14 drive / 14 rotor)', '1:1', 14, 14], [32, '32h (16 drive / 16 rotor)', '1:1', 16, 16]]);
