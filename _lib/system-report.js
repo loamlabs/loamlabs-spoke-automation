@@ -177,6 +177,24 @@ function colorSideRow(e, hexOf = hexFor) {
   return `<tr><td>${esc(e.label)}${e.mm != null ? ` ${e.mm} mm` : ''}:</td><td>${cells}</td></tr>`;
 }
 
+/**
+ * The TEXT of the customer email's "Spoke Colors" table of one wheel, as data (the customer email below is drawn from it, and so is the packing slip page of a System order,
+ * _lib/slip-pictures.js, so the two cannot drift). rows: [{ label, list: [{ color, n }] }]; solidLine is '' for a multi-colour wheel.
+ */
+export function customerColorBlock(w) {
+  return {
+    heading: `${w.label.toUpperCase()} WHEEL`,
+    tableHeading: 'Spoke Colors',
+    rows: [
+      { label: `${(w.sideLabels && w.sideLabels.drive) || 'Drive side'} (${w.colors.drive.length})`, list: w.counts.drive },
+      { label: `${(w.sideLabels && w.sideLabels.rotor) || 'Rotor side'} (${w.colors.rotor.length})`, list: w.counts.rotor },
+      { label: `Whole wheel (${w.total})`, list: w.counts.all }
+    ],
+    hexOf: w.hexOf || hexFor,
+    solidLine: w.isMultiColor ? '' : `${w.label} wheel: all ${w.counts.all[0] ? w.counts.all[0].color : 'n/a'}`
+  };
+}
+
 // One wheel section. internal: lengths, fee check, warnings, image-failure lines. customer: component details, color tables and images only.
 function wheelHtml(w, images, imageErrors, opts) {
   const internal = !!(opts && opts.internal), lengths = opts && opts.lengths;
@@ -193,11 +211,7 @@ function wheelHtml(w, images, imageErrors, opts) {
   // internal: each side with its spoke length and colors together (no "Whole wheel" row); customer: the three count rows exactly as before
   const colorRows = internal
     ? sideEntries(w, lengths).map((e) => colorSideRow(e, w.hexOf)).join('')
-    : [
-      colorRow(`${(w.sideLabels && w.sideLabels.drive) || 'Drive side'} (${w.colors.drive.length})`, w.counts.drive, w.hexOf),
-      colorRow(`${(w.sideLabels && w.sideLabels.rotor) || 'Rotor side'} (${w.colors.rotor.length})`, w.counts.rotor, w.hexOf),
-      colorRow(`Whole wheel (${w.total})`, w.counts.all, w.hexOf)
-    ].join('\n                ');
+    : customerColorBlock(w).rows.map((r) => colorRow(r.label, r.list, w.hexOf)).join('\n                ');
   return `
         <div class="wheel-section">
             <h3>${w.label.toUpperCase()} WHEEL</h3>

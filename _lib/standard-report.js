@@ -108,17 +108,43 @@ function swatchRow(label, list, hexOf) {
   return `<tr><td>${esc(label)}</td><td>${cells}</td></tr>`;
 }
 
+/**
+ * The TEXT of one wheel's "SPOKE COLORS" block of this email, as data: the email below is drawn from it, and so is the packing slip page (_lib/slip-pictures.js), so the two cannot drift.
+ * rows / nipples.rows: [{ label, list: [{ color, n }] }]; hexOf gives a colour's dot. nipples is null unless the wheel has mixed nipple colours. solidLine is '' for a multi-colour wheel.
+ */
+export function wheelColorBlock(w) {
+  const n = w.nipples;
+  return {
+    heading: `${w.label.toUpperCase()} WHEEL (${w.spokeProduct}, ${w.spokeCountLabel})`,
+    rows: [
+      { label: `${w.sideLabels.drive} (${w.colors.drive.length})`, list: w.counts.drive },
+      { label: `${w.sideLabels.rotor} (${w.colors.rotor.length})`, list: w.counts.rotor },
+      { label: `Whole wheel (${w.total})`, list: w.counts.all }
+    ],
+    hexOf: w.hexOf,
+    solidLine: w.isMultiColor ? '' : `${w.label} wheel: all ${w.counts.all[0] ? w.counts.all[0].color : 'n/a'}`,
+    nipples: n ? {
+      heading: `${w.label.toUpperCase()} WHEEL NIPPLES (${n.product}, ${n.total})`,
+      rows: [
+        { label: `${w.sideLabels.drive} (${n.drive.length})`, list: n.counts.drive },
+        { label: `${w.sideLabels.rotor} (${n.rotor.length})`, list: n.counts.rotor },
+        { label: `Whole wheel (${n.total})`, list: n.counts.all }
+      ],
+      hexOf: n.hexOf
+    } : null
+  };
+}
+
 // NIPPLE-REPORT: the nipple color table of a wheel with mixed nipples, '' for every other wheel (so older orders keep their exact HTML)
 function nippleBlockHtml(w) {
   const n = w.nipples;
   if (!n) return '';
+  const b = wheelColorBlock(w).nipples;
   const fee = n.feeLines ? `${n.feeLines} ${TIMES_HTML} ${esc(NIPPLE_FEE.name)} line on the order` : 'expected, none found on the order';
   return `
-            <h4>${esc(w.label.toUpperCase())} WHEEL NIPPLES (${esc(n.product)}, ${n.total})</h4>
+            <h4>${esc(b.heading)}</h4>
             <table class="data-table">
-                ${swatchRow(`${w.sideLabels.drive} (${n.drive.length})`, n.counts.drive, n.hexOf)}
-                ${swatchRow(`${w.sideLabels.rotor} (${n.rotor.length})`, n.counts.rotor, n.hexOf)}
-                ${swatchRow(`Whole wheel (${n.total})`, n.counts.all, n.hexOf)}
+                ${b.rows.map((r) => swatchRow(r.label, r.list, b.hexOf)).join('\n                ')}
                 <tr><td>Nipple color fee</td><td>${fee}</td></tr>
             </table>`;
 }
@@ -126,16 +152,15 @@ function nippleBlockHtml(w) {
 function wheelColorsHtml(w, images, imageErrors) {
   const imgs = images.filter((i) => i.position === w.position);
   const errs = imageErrors.filter((e) => e.startsWith(`${w.label} wheel`));
-  const solidLine = w.isMultiColor ? '' : `<p><strong>${esc(w.label)} wheel: all ${esc(w.counts.all[0] ? w.counts.all[0].color : 'n/a')}</strong></p>`;
+  const b = wheelColorBlock(w);
+  const solidLine = b.solidLine ? `<p><strong>${esc(b.solidLine)}</strong></p>` : '';
   const pics = imgs.map((i) => `<img src="cid:${i.cid}" width="${IMAGE_WIDTH_PX}" alt="${esc(i.caption)}" style="${IMG_STYLE}"><p style="${CAPTION_STYLE}">${esc(i.caption)}</p>`).join('');
   const failed = errs.map((e) => `<p style="${FAILED_STYLE}">${esc(e)}</p>`).join('');
   const warn = w.warnings.map((t) => `<p class="alert"><strong>NOTE:</strong> ${esc(t)}</p>`).join('');
   return `
-            <h4>${esc(w.label.toUpperCase())} WHEEL (${esc(w.spokeProduct)}, ${esc(w.spokeCountLabel)})</h4>
+            <h4>${esc(b.heading)}</h4>
             <table class="data-table">
-                ${swatchRow(`${w.sideLabels.drive} (${w.colors.drive.length})`, w.counts.drive, w.hexOf)}
-                ${swatchRow(`${w.sideLabels.rotor} (${w.colors.rotor.length})`, w.counts.rotor, w.hexOf)}
-                ${swatchRow(`Whole wheel (${w.total})`, w.counts.all, w.hexOf)}
+                ${b.rows.map((r) => swatchRow(r.label, r.list, b.hexOf)).join('\n                ')}
             </table>${nippleBlockHtml(w)}
             ${solidLine}${pics}${failed}${warn}`;
 }
