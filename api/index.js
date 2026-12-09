@@ -28,6 +28,7 @@ import { makeRecorder as makeBundleRecorder } from '../_lib/bundle-stock-record.
 import { systemStockMode, runSystemStock, restockSystemOrder, systemStockHtml } from '../_lib/system-stock.js'; // SYSTEM-SPOKE-STOCK (log by default)
 import { spareSpokesMode, readSpareLines, looksLikeSpares, buildSparesOnlyEmail } from '../_lib/system-spares.js'; // SYSTEM-SPARES: spare spokes a customer added (log by default; nothing happens without spares lines)
 import { computeStockAlerts, addStockAlertSection } from '../_lib/stock-alerts.js'; // SPOKE-STOCK-ALERTS: "Order these spokes" in the builder email
+import { runSlipPictures, slipEnabled as slipPicturesOn } from '../_lib/slip-pictures.js'; // SLIP-PICTURES: wheel pictures for the packing slip (OFF unless SLIP_PICTURES is "on"; after the reply, never throws)
 import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEET: the saved "as sent" copy (OFF unless ORDER_SHEET_SAVE is "on"; runs last, never throws)
 import { LONG_FEE_QUERY, LONG_FEE_HANDLE, parseFeeSetting, checkLongSpokeFee, addCutToOrderSection } from '../_lib/long-spoke-fee.js'; // LONG-SPOKE-FEE: fee line cross-check and the "Cut to order" block (builder email only)
 
@@ -492,6 +493,7 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
             // ORDER-SHEET: the saved "as sent" copy of the order sheet, the LAST thing here (after the note and the emails). OFF unless env ORDER_SHEET_SAVE is "on".
             // Best effort: it never throws and cannot change the note or an email above; its own time limit keeps it from holding the function.
             try { await saveOrderSheetCopy({ orderData, componentData, systemReport: report, images: report.images }); } catch (error) { console.warn('ORDER-SHEET: save step failed:', error && error.message); }
+            await slipPicturesStep(orderData, report.wheels); // SLIP-PICTURES: after everything else, own try/catch inside
         } catch (error) {
             console.error(`🚨 I9-SYSTEM: CRASH inside the System order path for order #${orderData.order_number}:`, error);
             await sendPlainFailureEmail(orderData, error, 'system', state);
@@ -684,6 +686,7 @@ async function handleOrderCreate(orderData) {
                 // ORDER-SHEET: the saved "as sent" copy of the order sheet, the LAST thing here (after the inventory, the note and the emails). OFF unless env ORDER_SHEET_SAVE is "on".
                 // Best effort: it never throws and cannot change anything above; its own time limit keeps it from holding the function.
                 try { await saveOrderSheetCopy({ orderData, componentData, buildReport, images: standardExtra ? standardExtra.images : [] }); } catch (error) { console.warn('ORDER-SHEET: save step failed:', error && error.message); }
+                if (standardExtra && standardExtra.wheels.length) await slipPicturesStep(orderData, standardExtra.wheels); // SLIP-PICTURES: after everything else, own try/catch inside
                 } catch (error) {
                     console.error(`🚨 CRASH after the webhook answer for order #${orderData.order_number}:`, error);
                     await sendPlainFailureEmail(orderData, error, 'standard', state);
@@ -1424,6 +1427,13 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
 // --- MAIN HANDLER FUNCTION with Event Routing ---
 // BUNDLE-STOCK-LINK: runs one bundle-stock step with this file's Admin API helper; never throws (a failure is logged and the order path goes on).
 // Off unless env BUNDLE_STOCK_LINK is "dry-run" or "on" (see _lib/bundle-stock.js).
+// SLIP-PICTURES: draws the packing slip wheel pictures of a qualifying order, uploads them to Shopify Files and tags the order (see _lib/slip-pictures.js). The LAST thing in the after-reply work, after the
+// saved copy. Off unless env SLIP_PICTURES is exactly "on". Never throws, never touches the note, an email, the saved sheet or the stock; its own time limit keeps it from holding the function.
+async function slipPicturesStep(orderData, wheels) {
+    if (!slipPicturesOn()) return;
+    try { await runSlipPictures({ orderData, wheels }, { gql: makeBundleGql(process.env), log: console.log }); }
+    catch (error) { console.warn('SLIP-PICTURES: step failed:', error && error.message); }
+}
 function orderHasWheelBuild(orderData) {
     return !!findSystemBuildRecipe(orderData) || (orderData.line_items || []).some((item) => item.properties?.some((p) => p.name === '_is_custom_wheel_build' && p.value === 'true'));
 }
