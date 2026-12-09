@@ -1,6 +1,6 @@
 // SLIP-PICTURES: the wheel page images for the customer's packing slip. Run with: npm test   (no network: a fake Shopify and made-up samples; no customer data)
 //  - when: only an order with a Custom Nipple / Custom Spoke Color Configuration line ("Long Spoke Cutting" does not count); the flag SLIP_PICTURES is OFF unless exactly "on"
-//  - what: one page image per wheel (both wheels), the words taken from the report code, the high-tension-side picture, text drawn with the bundled font (system fonts OFF), size and fit
+//  - what: one page image per wheel (both wheels), the words taken from the report code, the all-spokes picture seen from the high-tension side, text drawn with the bundled font (system fonts OFF), size and fit
 //  - the Shopify side: exact file names, REPLACE, tag only after the file is READY and is exactly the file just drawn, failures leave no tag, re-delivery does nothing
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,9 +11,10 @@ import { makeFakeShopify, makeClock, fakePng } from './helpers/fake-files-shopif
 import { findStandardStudioRecipe, standardWheels } from '../_lib/standard-build.js';
 import { findSystemBuildRecipe, systemWheels } from '../_lib/system-build.js';
 import { buildStandardAdditions } from '../_lib/standard-report.js';
-import { buildCustomerEmail } from '../_lib/system-report.js';
+import { buildCustomerEmail, renderWheelImages } from '../_lib/system-report.js';
+import { svgToPng } from '../_lib/wheel-png.js';
 import {
-  slipEnabled, qualifiesForSlipPictures, fileNameFor, TAGS, PAGE_WIDTH, MAX_HEIGHT_RATIO, pageModel, pageTexts, drawSlipPage, runSlipPictures, slipFontFiles, fileMismatch, FEE_LINE_RE
+  slipEnabled, qualifiesForSlipPictures, fileNameFor, TAGS, PAGE_WIDTH, MAX_HEIGHT_RATIO, pageModel, pageTexts, drawSlipPage, allSpokesCaption, runSlipPictures, slipFontFiles, fileMismatch, FEE_LINE_RE
 } from '../_lib/slip-pictures.js';
 
 const INDEX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'api', 'index.js');
@@ -80,16 +81,67 @@ test('a mixed spokes + mixed nipples order: a page per wheel, 1400 px wide, fits
     assert.ok(/WHEEL NIPPLES \(/.test(model.nipples.heading));
     assert.ok(!pageTexts(model).some((t) => /fee/i.test(t)), 'no nipple colour fee row on the page');
     assert.ok(!NO_PRICE.test(pageTexts(model).join(' ') + ' ' + page.picture.caption), 'no price or brand words');
-    assert.match(page.picture.caption, /spokes only/, 'a mixed wheel shows the single-side (high-tension) picture');
+    assert.match(page.picture.caption, /all spokes, .* facing you$/, 'a mixed wheel shows ALL its spokes, with the side facing you named');
+    assert.ok(!/spokes only/.test(page.picture.caption));
   }
 });
 
-test('the picture is the HIGH-tension side: front = rotor (left) side, rear = drive side; a one-colour wheel shows its "all spokes" picture', async () => {
+test('the picture faces the HIGH-tension side (front = rotor / left side, rear = drive side) and shows ALL spokes; one-colour wheels the same', async () => {
   const [front, rear] = stdWheels(std(BOTH));
-  assert.match((await drawSlipPage(front)).picture.caption, /Front wheel, left side spokes only/);
-  assert.match((await drawSlipPage(rear)).picture.caption, /Rear wheel, drive side spokes only/);
+  assert.equal((await drawSlipPage(front)).picture.caption, 'Front wheel, all spokes, left side facing you');
+  assert.equal((await drawSlipPage(rear)).picture.caption, 'Rear wheel, all spokes, drive side facing you');
+  assert.equal(allSpokesCaption({ position: 'front' }), 'Front wheel, all spokes, rotor side facing you', 'System wheels (no side words): the side names the email already uses');
+  assert.equal(allSpokesCaption({ position: 'rear', sideLabels: { drive: 'Right side', rotor: 'Left side' } }), 'Rear wheel, all spokes, right side facing you');
   const solid = stdWheels(std(SOLID));
-  for (const w of solid) { const p = await drawSlipPage(w); assert.match(p.picture.caption, /all spokes/); assert.ok(p.model.solidLine.startsWith(`${w.label} wheel: all `)); assert.ok(!p.model.nipples); }
+  for (const w of solid) { const p = await drawSlipPage(w); assert.equal(p.picture.caption, `${w.position === 'front' ? 'Front' : 'Rear'} wheel, all spokes, ${w.position === 'front' ? 'left' : 'drive'} side facing you`); assert.ok(p.model.solidLine.startsWith(`${w.label} wheel: all `)); assert.ok(!p.model.nipples); }
+});
+
+// the wheel drawing handed to the renderer (the page's picture), looked at as SVG: spokes per side group, in paint order
+async function wheelDrawing(w) {
+  const seen = []; // the renderer is handed the email's three drawings in turn; the page uses the first (all spokes)
+  const page = await drawSlipPage(w, { renderWheelPng: async (s, o) => { seen.push(s); return svgToPng(s, o); } });
+  const svg = seen[0];
+  return { page, svg, groups: [...svg.matchAll(/<g data-side="(drive|rotor)">([\s\S]*?)<\/g>/g)].map((m) => ({ side: m[1], lines: [...m[2].matchAll(/<line [^>]*stroke="([^"]+)" stroke-width="([\d.]+)"/g)].map((l) => ({ stroke: l[1], width: Number(l[2]) })) })) };
+}
+const spokesOf = (g) => g.lines.filter((l, i) => i % 2 === 1); // each spoke = an edge line then its colour line
+
+test('ALL SPOKES: both sides are drawn (not just the facing side), the far side first and the facing side on top, every spoke in its own colour, none thinner or faded', async () => {
+  const o = std(BOTH);
+  for (const w of stdWheels(o)) {
+    const { svg, groups, page } = await wheelDrawing(w);
+    const high = w.position === 'front' ? 'rotor' : 'drive', low = high === 'rotor' ? 'drive' : 'rotor';
+    assert.deepEqual(groups.map((g) => g.side), [low, high], `${w.position}: far side under, facing (high-tension) side on top`);
+    for (const g of groups) {
+      const sp = spokesOf(g);
+      assert.equal(sp.length, w.config[g.side].n, `${w.position} ${g.side}: ${sp.length} spokes drawn`);
+      assert.equal(g.lines.length, sp.length * 2);
+      // colours: the set of spoke colours drawn equals the colours of the order for that side
+      const want = w.colors[g.side].map((c) => (w.hexOf || ((x) => x))(c).toLowerCase()).sort();
+      assert.deepEqual(sp.map((l) => l.stroke.toLowerCase()).sort(), want, `${w.position} ${g.side}: each spoke keeps its colour`);
+      assert.equal(new Set(sp.map((l) => l.width)).size, 1, 'every spoke has the same width');
+    }
+    assert.equal(groups[0].lines[1].width, groups[1].lines[1].width, 'far side as thick as the near side');
+    assert.ok(!/opacity/.test(svg.replace(/<g data-nipples[\s\S]*?<\/g>/, '')), 'no spoke is faded (only the nipples carry their own pale outline)');
+    assert.ok(groups[0].lines.length + groups[1].lines.length === (w.config.drive.n + w.config.rotor.n) * 2);
+    assert.ok(page.height <= PAGE_WIDTH * MAX_HEIGHT_RATIO + 1);
+    assert.ok(new RegExp(`data-roll="${w.position === 'front' ? 'ccw' : 'cw'}"`).test(svg), 'the rolling arrow is there, same direction as before');
+  }
+});
+
+test('ALL SPOKES: #1479-like orders show every spoke (front 12 + 12 = 24), System pages and one-colour wheels too', async () => {
+  const [front] = stdWheels(std(BOTH));
+  const f = await wheelDrawing(front);
+  assert.equal(f.groups.reduce((n, g) => n + spokesOf(g).length, 0), front.config.drive.n + front.config.rotor.n);
+  assert.ok(f.groups.every((g) => spokesOf(g).length > 0), 'no side is missing');
+  for (const w of stdWheels(std(SOLID))) { const d = await wheelDrawing(w); assert.equal(d.groups.length, 2, 'a one-colour wheel now shows both sides too'); assert.equal(d.groups.reduce((n, g) => n + spokesOf(g).length, 0), w.config.drive.n + w.config.rotor.n); }
+  for (const w of sysWheels(sys('hydra2-bundle-front-custom-rear-solid'))) { const d = await wheelDrawing(w); assert.equal(d.groups.length, 2); assert.ok(d.page.picture.caption.endsWith('facing you')); assert.match(d.page.picture.caption, /all spokes/); }
+});
+
+test('the emails are untouched by the all-spokes page: the email still draws its side-only pictures with its own captions', async () => {
+  const [front] = stdWheels(std(BOTH));
+  const r = await renderWheelImages(front, async (s, o) => svgToPng(s, o), 400);
+  assert.deepEqual(r.images.map((i) => i.cid), ['front-all-spokes', 'front-rotor-only', 'front-drive-only']);
+  assert.deepEqual(r.images.map((i) => i.caption), ['Front wheel, all spokes (left side view)', 'Front wheel, left side spokes only', 'Front wheel, right side spokes only']);
 });
 
 test('one-colour wheels with a fee line on nipples only: both wheels get a page, a nipple table only where the nipple colours are mixed', async () => {
