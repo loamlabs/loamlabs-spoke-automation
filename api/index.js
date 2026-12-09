@@ -33,8 +33,8 @@ import { saveOrderSheetCopy } from '../_lib/order-sheet-store.js'; // ORDER-SHEE
 import { LONG_FEE_QUERY, LONG_FEE_HANDLE, parseFeeSetting, checkLongSpokeFee, addCutToOrderSection } from '../_lib/long-spoke-fee.js'; // LONG-SPOKE-FEE: fee line cross-check and the "Cut to order" block (builder email only)
 
 // --- Vercel Config ---
-// maxDuration: 30 seconds for this function (the Node.js /api config export). Every outbound call has its own shorter limit (_lib/http-timeout.js).
-export const config = { api: { bodyParser: false }, maxDuration: 30 };
+// maxDuration: 60 seconds for this function (the Node.js /api config export; was 30). The extra time is for the packing slip pictures (SLIP_PICTURES, _lib/slip-pictures.js), which wait for Shopify to finish processing an uploaded file (under 44 s seen). It is only a ceiling: nothing else uses more. Every outbound call has its own shorter limit (_lib/http-timeout.js).
+export const config = { api: { bodyParser: false }, maxDuration: 60 };
 
 async function getRawBody(req) {
   const chunks = [];
