@@ -4,12 +4,16 @@
 //   key  bundle-stock:record   newest first (LPUSH), trimmed to the latest RECORD_MAX events (LTRIM) in the same request
 //   env  UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN (copy the two values from the data-audit project). Missing = nothing is kept (one log line).
 // Events are short JSON objects: { t, kind, mode, ... }. kind: 'set' (would set / set / refused), 'order' (would take / took / failed / no twin),
-// 'restock', 'failed' (a step that threw, after its retries), 'retry' (a throttled call that is retried), 'reconcile' (one per pair).
+// 'restock', 'failed' (a step that threw, after its retries), 'reconcile' (one per pair).
+// RETRY TRIM (Dec 9): a 'retry' (a throttled call that is retried) is NOT stored in the list any more: one big write made 492 of them and pushed the real events out of the 500.
+// It only bumps a per-day counter instead:  key  bundle-stock:retries:YYYY-MM-DD (UTC)  INCR, expires after 8 days. Old retry lines already in the list are still read as before.
 // Recording NEVER throws and never changes a result: every error is swallowed and logged once per instance.
 import { timeoutSignal } from './http-timeout.js';
 
 export const RECORD_KEY = 'bundle-stock:record';
 export const RECORD_MAX = 500;
+export const RETRY_COUNT_PREFIX = 'bundle-stock:retries:';   // + the UTC date, e.g. bundle-stock:retries:2026-12-09
+export const RETRY_COUNT_TTL_S = 8 * 24 * 3600;
 export const RECORD_TIMEOUT_MS = 3000;
 export const noRecord = async () => {};
 
@@ -39,6 +43,11 @@ export function makeRecorder({ env = process.env, mode, fetchImpl = (...a) => gl
   return async function record(event) {
     try {
       const e = { t: now().toISOString(), mode, ...event };
+      if (e.kind === 'retry') {   // counted per day, never added to the list
+        const key = RETRY_COUNT_PREFIX + e.t.slice(0, 10);
+        await pipeline(c, [['INCR', key], ['EXPIRE', key, String(RETRY_COUNT_TTL_S)]], fetchImpl);
+        return;
+      }
       await pipeline(c, [['LPUSH', RECORD_KEY, JSON.stringify(e)], ['LTRIM', RECORD_KEY, '0', String(RECORD_MAX - 1)]], fetchImpl);
     } catch (err) {
       warnOnce(`could not be written (${err && err.message ? err.message : err}); the bundle step itself is not affected`);
