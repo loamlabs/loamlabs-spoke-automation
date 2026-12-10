@@ -5,7 +5,8 @@
 //   GET /api/bundle-stock-record?kind=order,failed&limit=100
 //   200 { ok: true, count, events: [ { t, kind, mode, ... } ] }   newest first, at most 500 (the list keeps the latest 500)
 //   401 without the secret   405 for any method but GET   503 { ok: false, error: 'RECORD_NOT_CONFIGURED' } without the Upstash settings
-//   kinds: set (would set / set / refused), order (would take / took / no builder twin / unreadable line), restock, failed, retry, reconcile
+//   kinds: set (would set / set / refused), order (would take / took / no builder twin / unreadable line), restock, failed, reconcile
+//   (retry lines are not stored since Dec 9, only a per-day counter; lines stored earlier still show with kind=retry)
 import { readRecord } from '../_lib/bundle-stock-record.js';
 
 export default async function handler(req, res) {

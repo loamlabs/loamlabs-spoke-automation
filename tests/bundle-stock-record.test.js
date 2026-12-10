@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeRecorder, readRecord, safeRecord, noRecord, RECORD_KEY, RECORD_MAX } from '../_lib/bundle-stock-record.js';
+import { makeRecorder, readRecord, safeRecord, noRecord, RECORD_KEY, RECORD_MAX, RETRY_COUNT_PREFIX, RETRY_COUNT_TTL_S } from '../_lib/bundle-stock-record.js';
 import { syncBuilderVariant, handleBundleOrderCreate, handleBundleOrderCancelled, handleInventoryLevelUpdate, reconcileAll, resetBundleClaims } from '../_lib/bundle-stock.js';
 import { createBundleStore, bundleOrder, LASER_SP, RACE_JB, LOCATION } from './helpers/bundle-store.mjs';
 import { runWebhook, createMock, loadMockShopify } from './helpers/webhook-harness.mjs';
@@ -14,7 +14,7 @@ const UP = { UPSTASH_REDIS_REST_URL: 'https://fake-upstash.example', UPSTASH_RED
 
 /** In-memory Upstash REST (pipeline endpoint: LPUSH, LTRIM, LRANGE). fail = 'throw' | 500 makes every call fail. */
 function fakeUpstash({ fail = null } = {}) {
-  const lists = new Map(); let calls = 0;
+  const lists = new Map(); const counters = new Map(); const expires = new Map(); let calls = 0;
   const fetch = async (url, init) => {
     calls++;
     if (fail === 'throw') throw new Error('network down');
@@ -22,6 +22,8 @@ function fakeUpstash({ fail = null } = {}) {
     assert.equal(String(url), UP.UPSTASH_REDIS_REST_URL + '/pipeline'); assert.equal(init.headers.Authorization, 'Bearer tok');
     const out = [];
     for (const [cmd, key, ...a] of JSON.parse(init.body)) {
+      if (cmd === 'INCR') { counters.set(key, (counters.get(key) || 0) + 1); out.push({ result: counters.get(key) }); continue; }
+      if (cmd === 'EXPIRE') { expires.set(key, Number(a[0])); out.push({ result: 1 }); continue; }
       const l = lists.get(key) || []; lists.set(key, l);
       if (cmd === 'LPUSH') { l.unshift(...a.reverse()); out.push({ result: l.length }); }
       else if (cmd === 'LTRIM') { lists.set(key, l.slice(Number(a[0]), Number(a[1]) + 1)); out.push({ result: 'OK' }); }
@@ -30,7 +32,7 @@ function fakeUpstash({ fail = null } = {}) {
     }
     return { ok: true, status: 200, json: async () => out };
   };
-  return { fetch, lists, get calls() { return calls; } };
+  return { fetch, lists, counters, expires, get calls() { return calls; } };
 }
 const events = (up) => (up.lists.get(RECORD_KEY) || []).map((s) => JSON.parse(s));
 const quiet = () => {};
@@ -110,7 +112,7 @@ test('read endpoint: needs CRON_SECRET; newest first; kind and limit filters; 50
   assert.equal(nc.code, 503); assert.equal(nc.body.error, 'RECORD_NOT_CONFIGURED');
 });
 
-test('local webhook run (dry-run): an order event and a stock change both land in the record; a throttled call is recorded as retry', async () => {
+test('local webhook run (dry-run): an order event and a stock change both land in the record; a throttled call is NOT stored as a line (only counted)', async () => {
   resetBundleClaims();
   const up = fakeUpstash();
   const store = createBundleStore({ builder: [{ pair: RACE_JB, colour: 'Black', length: '300mm', qty: 200 }] });
@@ -126,11 +128,41 @@ test('local webhook run (dry-run): an order event and a stock change both land i
   const item = Number(store.find(RACE_JB, 'Black', '300mm').itemId.split('/').pop());
   assert.equal((await runWebhook(INDEX, 'inventory_levels/update', { inventory_item_id: item, location_id: 77777, available: 200 }, { mock, env })).status, 200);
   const ev = events(up).reverse();
-  assert.deepEqual(ev.map((e) => `${e.kind}:${e.result || e.what}`), ['retry:orders/create', 'order:would take', 'set:would set']);
-  assert.equal(ev[1].order, '#9110'); assert.equal(ev[1].units, 52); assert.equal(ev[2].builder, 200);
+  assert.deepEqual(ev.map((e) => `${e.kind}:${e.result || e.what}`), ['order:would take', 'set:would set'], 'the retry is not a line in the list');
+  assert.equal(ev[0].order, '#9110'); assert.equal(ev[0].units, 52); assert.equal(ev[1].builder, 200);
+  assert.equal([...up.counters.values()].reduce((a, b) => a + b, 0), 1, 'the one throttled call was counted');
   assert.deepEqual([store.writes.sets.length, store.writes.adjusts.length, store.writes.tags.length], [0, 0, 0], 'dry-run wrote nothing to the store');
   // the switch off: nothing recorded
   resetBundleClaims(); const before = up.calls;
   await runWebhook(INDEX, 'orders/create', bundleOrder([{ pair: RACE_JB, colour: 'Black', length: '300mm', size: 26, quantity: 1 }], { id: 990111 }), { mock, env: { ...UP, BUNDLE_STOCK_LINK: 'off' } }); // the harness keeps earlier env values, so off is set explicitly
   assert.equal(up.calls, before);
+});
+
+test('retry trim (Dec 9): retry events are counted per UTC day and never stored; every other kind still is; the cap and the old shape hold', async () => {
+  const up = fakeUpstash(); let i = 0;
+  const r = makeRecorder({ env: UP, mode: 'on', fetchImpl: up.fetch, now: () => new Date(Date.UTC(2026, 11, 9, 23, 59, 50 + (i++ % 5))) });
+  const kinds = ['set', 'order', 'restock', 'failed', 'reconcile'];
+  for (const kind of kinds) await r({ kind, n: kind });
+  for (let k = 0; k < 492; k++) await r({ kind: 'retry', what: 'inventory_levels/update', attempt: 1, waitMs: 100, error: 'Throttled' });
+  const ev = events(up);
+  assert.deepEqual(ev.map((e) => e.kind).reverse(), kinds, 'all five real events are still there, no retry line');
+  assert.equal(up.counters.get(RETRY_COUNT_PREFIX + '2026-12-09'), 492, 'counted under the UTC date');
+  assert.equal(up.expires.get(RETRY_COUNT_PREFIX + '2026-12-09'), RETRY_COUNT_TTL_S);
+  assert.equal(RETRY_COUNT_PREFIX, 'bundle-stock:retries:'); assert.ok(RETRY_COUNT_TTL_S >= 7 * 24 * 3600);
+  // old shape unchanged: { t, mode, ...event }
+  assert.deepEqual(Object.keys(ev[4]), ['t', 'mode', 'kind', 'n']); assert.equal(ev[4].mode, 'on');
+  // the cap still holds at 500 with retries mixed in
+  for (let k = 0; k < 520; k++) { await r({ kind: 'set', n: k }); await r({ kind: 'retry', what: 'x' }); }
+  const ev2 = events(up);
+  assert.equal(ev2.length, RECORD_MAX); assert.equal(ev2[0].n, 519); assert.equal(ev2[499].n, 20); assert.ok(ev2.every((e) => e.kind !== 'retry'));
+  // the read side is unchanged: old retry lines already stored are still returned, and kind=retry still filters them
+  up.lists.get(RECORD_KEY).unshift(JSON.stringify({ t: 'x', mode: 'on', kind: 'retry', what: 'old' }));
+  const old = await readRecord({ env: UP, fetchImpl: up.fetch, kind: 'retry' });
+  assert.deepEqual(old.map((e) => e.what), ['old']);
+  assert.equal((await readRecord({ env: UP, fetchImpl: up.fetch })).length, RECORD_MAX);
+  // off mode and a broken counter: nothing thrown
+  assert.equal(makeRecorder({ env: UP, mode: 'off', fetchImpl: up.fetch }), noRecord);
+  const warns = []; const bad = makeRecorder({ env: UP, mode: 'on', fetchImpl: fakeUpstash({ fail: 500 }).fetch, log: (m) => warns.push(m) });
+  await bad({ kind: 'retry' }); await bad({ kind: 'retry' });
+  assert.equal(warns.length, 1);
 });
