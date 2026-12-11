@@ -4,7 +4,7 @@
 // for a real calculator. Columns are as I9 prints them: driveColumn = "drive side", nonDriveColumn = "non-drive side"; which wheel side each belongs to for a
 // front or a rear hub is decided in _lib/system-lengths.js (side mapping), not here.
 
-export const CHART_SOURCE = {"chartFile":"i9_system_length_chart.csv","allowedListFile":"I9_SYSTEM_ALLOWED_LIST.csv","date":"2026-10-28","label":"I9 System chart 2026","chartSha256":"74125b936ba3ad8271224d63c06320395749a9e9a454abffe370b636765ef31a","allowedListSha256":"6ec2f82e6c1df6a1195cb3cfe45b4378a527864d22bfa2574934059894e98362","estimatedListFile":"ESTIMATED_RIM_LENGTHS.csv","estimatedListSha256":"9415789323c77daa027cbba7a073b00690aeb1f0de4f5ed5825e41b4e5db448e"};
+export const CHART_SOURCE = {"chartFile":"i9_system_length_chart.csv","allowedListFile":"I9_SYSTEM_ALLOWED_LIST.csv","date":"2026-10-28","label":"I9 System chart 2026","chartSha256":"74125b936ba3ad8271224d63c06320395749a9e9a454abffe370b636765ef31a","allowedListSha256":"6ec2f82e6c1df6a1195cb3cfe45b4378a527864d22bfa2574934059894e98362","estimatedListFile":"ESTIMATED_RIM_LENGTHS.csv","estimatedListSha256":"4d39a68aa46c9f8c77f3f46e14b1f7c0b8a04e482ea196275215f689aa61ba2c"};
 
 // 31 chart rows, in file order.
 export const CHART_ROWS = [
@@ -41,7 +41,7 @@ export const CHART_ROWS = [
   {"section":"Solix Carbon Rims","model":"Wide Gravel 32\"","partNumber":"TR403","erd":593,"rimOffset":0,"hub":"SM/G","driveColumn":297,"nonDriveColumn":293} // 30
 ];
 
-// Rim variant id (digits) -> chart row index. 122 variants: Jerry's allowed list plus the Coup Carbon 26" 32h, and 95 rims I9 has not listed (`estimated`: lengths from the nearest I9 Hydra2 rim, ESTIMATED_RIM_LENGTHS.csv). storeErd = the ERD the store holds when it differs from the chart.
+// Rim variant id (digits) -> chart row index. 126 variants: Jerry's allowed list plus the Coup Carbon 26" 32h, and 99 rims I9 has not listed (`estimated`: lengths from the nearest I9 Hydra2 rim, ESTIMATED_RIM_LENGTHS.csv). storeErd = the ERD the store holds when it differs from the chart.
 export const RIM_VARIANT_MAP = {
   "51409494901043": {"row":1,"title":"Reserve 30|HD AL Alloy Rim 29\" / 32h","estimated":{"erd":596,"offset":0,"gap":-2,"offsetGap":-1,"drive":298,"nonDrive":300}},
   "51409494933811": {"row":2,"title":"Reserve 30|HD AL Alloy Rim 27.5\" / 32h","estimated":{"erd":558,"offset":0,"gap":-2,"offsetGap":-1,"drive":277,"nonDrive":280}},
@@ -167,7 +167,11 @@ export const RIM_VARIANT_MAP = {
   // Industry Nine Coup Carbon 26" 32h = chart "Coup 26" (Hydra2 Carbon section) TR175, ERD 536, H2 32h, 268/270 (Jerry, round 10 prompt)
   "67819688788275": {"row":21,"title":"Industry Nine Coup Carbon Rim (DJ) 26\" / 32h / Black"},
   "67980774637875": {"row":25,"title":"We Are One REVIVE 2.0 Carbon Rim (Gravel) 700c / 24h 2:1 / Black"},
-  "67984929227059": {"row":24,"title":"Industry Nine Revive 2.0 Alloy Rim (Gravel) 29\" / 24h 2:1 / Black"}
+  "67984929227059": {"row":24,"title":"Industry Nine Revive 2.0 Alloy Rim (Gravel) 29\" / 24h 2:1 / Black"},
+  "68251012202803": {"row":0,"title":"Stan's Flow EX5 Alloy Rim 29\" / 28h","estimated":{"erd":599,"offset":3,"gap":1,"offsetGap":2,"drive":303,"nonDrive":304}},
+  "68251012235571": {"row":10,"title":"Stan's Flow EX5 Alloy Rim 29\" / 32h","estimated":{"erd":599,"offset":3,"gap":-1,"offsetGap":1,"drive":299,"nonDrive":300}},
+  "68251012268339": {"row":0,"title":"Stan's Flow EX5 Alloy Rim 27.5\" / 28h","estimated":{"erd":560,"offset":3,"gap":-38,"offsetGap":null,"drive":284,"nonDrive":285,"formula":true}},
+  "68251012301107": {"row":2,"title":"Stan's Flow EX5 Alloy Rim 27.5\" / 32h","estimated":{"erd":560,"offset":3,"gap":0,"offsetGap":2,"drive":279,"nonDrive":280}}
 };
 
 /**
