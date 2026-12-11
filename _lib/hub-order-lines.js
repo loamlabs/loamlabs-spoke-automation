@@ -6,6 +6,10 @@
 //       "Kit needed: <product title> (<variant title>) <SKU>", plus "(in this order)" when the kit variant is a line of the order. A price is never printed.
 //   (c) Warnings for the builder email only (never an error, never the note, never the subject): a kit named by the hub variant that is not a line of the order, a kit variant that
 //       cannot be looked up, a kit list that cannot be read, and a recipe that names a hub variant which is not a line of the order.
+//       KIT-BY-FREEHUB (Dec 10): a rear hub variant may ALSO carry custom.required_addon_by_freehub (JSON object {"<freehub type>": "<kit variant gid>"}): the kit that is needed only when that freehub is
+//       on the wheel (a DT Swiss end cap kit depends on XDR / HG road / MS). kitIdsByFreehub picks the entry of the wheel's freehub type (same spellings as the builder's FREEHUB_EQUIVALENCE) and
+//       hubInputsExtras adds it to the same kitVariantIds list, so "Kit needed", "(in this order)" and the warnings print exactly as for the flat list. Only the REAR wheel reads it; a front hub never
+//       does (fronts use required_addon_variants). A hub variant without the field is byte-identical to before.
 // Pure functions except attachKitLines, which calls the lookup it is given (ONE batched request per order, only when a hub variant has the metafield). Display only: no length,
 // stock or recipient logic reads anything from here.
 //   (d) EXTRALITE-ESTIMATE: a hub variant whose geometry is ESTIMATED from the maker's drawing (the 22 Extralite variants of data/extralite-source/ESTIMATED_EXTRALITE_HUB_GEOMETRY.csv,
@@ -49,6 +53,43 @@ export function kitIdsOf(raw) {
   return { ids, problem: null };
 }
 
+// KIT-BY-FREEHUB: the spellings of one freehub type (the builder's FREEHUB_EQUIVALENCE in assets/variant-builder.js, kept in step by hand: a test pins this table). Keys are compared
+// case-insensitively and with spaces trimmed; a type that is in no group only matches an identical key.
+export const FREEHUB_GROUPS = [
+  ['XD', 'SRAM XD'], ['XD-R', 'XDR', 'SRAM XDR'], ['HG', 'Shimano HG'], ['HG-R', 'HGR', 'Shimano HG Road'], ['MS', 'MicroSpline', 'Shimano MicroSpline', 'Shimano MS'],
+  ['MS-R', 'MSR', 'Shimano MicroSpline Road'], ['Campy', 'Campagnolo', 'Campy 11/12s'], ['N3W', 'Campy N3W', 'Campagnolo N3W']
+];
+const fhNorm = (v) => String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase();
+const fhGroupOf = (v) => { const n = fhNorm(v); if (!n) return null; const i = FREEHUB_GROUPS.findIndex((g) => g.some((x) => fhNorm(x) === n)); return i < 0 ? 'k:' + n : 'g:' + i; };
+
+/**
+ * The kit variant(s) a rear hub variant needs for ONE freehub type.
+ * @param {string|object|null|undefined} raw  the value of custom.required_addon_by_freehub: JSON text of an object { "<freehub type>": "gid://shopify/ProductVariant/<digits>" } (a list of such gids per key is accepted too)
+ * @param {string|null|undefined} freehubType  the wheel's freehub type (the hub's spec_freehub, else the build's freehubType)
+ * @returns {{ ids: string[], problem: string|null, mapped: boolean, matched: boolean }}  mapped = the field holds at least one entry; matched = one of its keys is this freehub type.
+ *   Nothing, never a throw, for a missing value, an empty object, or no key for this freehub type; problem is set (same wording as kitIdsOf) when the value cannot be read.
+ */
+export function kitIdsByFreehub(raw, freehubType) {
+  const none = { ids: [], problem: null, mapped: false, matched: false };
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) return none;
+  let data = raw;
+  if (typeof raw === 'string') { try { data = JSON.parse(raw.trim()); } catch { return { ...none, problem: 'the kit map (required_addon_by_freehub) on the hub variant is not valid json' }; } }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { ...none, problem: 'the kit map (required_addon_by_freehub) on the hub variant is not an object of freehub type and kit' };
+  const keys = Object.keys(data);
+  if (!keys.length) return none;
+  const want = fhGroupOf(freehubType);
+  const ids = [];
+  let matched = false;
+  for (const k of keys) {
+    const list = Array.isArray(data[k]) ? data[k] : [data[k]];
+    for (const x of list) {
+      if (typeof x !== 'string' || !VARIANT_GID.test(x.trim())) return { ids: [], problem: 'the kit map (required_addon_by_freehub) on the hub variant has an entry that is not a product variant id', mapped: true, matched: false };
+    }
+    if (want && fhGroupOf(k) === want) { matched = true; for (const x of list) if (!ids.includes(x.trim())) ids.push(x.trim()); }
+  }
+  return { ids, problem: null, mapped: true, matched };
+}
+
 // EXTRALITE-BERD: the line every non-hook-flange Berd wheel carries (the builder adds the "Berd Hub Inserts and Spoke Holding Rods" product to every such build),
 // and the sentence an estimated Extralite hub carries when the spokes are Berd (its length follows Extralite's table for Berd with inserts, so the steel wording
 // "may be up to 4 mm long (round lengths UP)" must not be printed there).
@@ -66,7 +107,7 @@ export function estimatedHubLine(variantId, opts) {
 
 /** What runCalculationEngine adds to a wheel's inputs. Only keys with a value (so an order without any of it is byte-identical to before).
  *  ctx (Berd branch only): { berd: true, hubType, berdAdjust } adds the insert line for a non-hook-flange hub, the Berd wording of the Extralite estimate, and the hub's Berd length adjustment when it is not 0. */
-export function hubInputsExtras(hub, kitRaw, ctx) {
+export function hubInputsExtras(hub, kitRaw, ctx, byFreehub) {
   const out = {};
   const berd = !!(ctx && ctx.berd);
   const v = hubVariantText(hub); if (v) out.hubVariant = v;
@@ -74,8 +115,16 @@ export function hubInputsExtras(hub, kitRaw, ctx) {
   if (berd && Number.isFinite(ctx.berdAdjust) && ctx.berdAdjust !== 0) out.berdAdjust = ctx.berdAdjust;
   const est = estimatedHubLine(hub && hub.variantId, { berd }); if (est) out.hubEstimate = est;
   const k = kitIdsOf(kitRaw);
-  if (k.ids.length) out.kitVariantIds = k.ids;
-  if (k.problem) out.kitProblem = k.problem;
+  let kitIds = k.ids, kitProblem = k.problem;
+  // KIT-BY-FREEHUB: byFreehub = { raw, freehubType } is passed for the REAR wheel only (a front wheel passes nothing, so a front hub never reads the field). No byFreehub = exactly the old result.
+  if (byFreehub && byFreehub.raw !== undefined && byFreehub.raw !== null) {
+    const m = kitIdsByFreehub(byFreehub.raw, byFreehub.freehubType);
+    for (const id of m.ids) if (!kitIds.includes(id)) kitIds = [...kitIds, id];
+    if (!kitProblem && m.problem) kitProblem = m.problem;
+    else if (!kitProblem && m.mapped && !m.matched) kitProblem = byFreehub.freehubType ? `the hub variant names kits by freehub (required_addon_by_freehub) but none for this freehub type (${clip(byFreehub.freehubType, 40)})` : 'the hub variant names kits by freehub (required_addon_by_freehub) but the build has no freehub type';
+  }
+  if (kitIds.length) out.kitVariantIds = kitIds;
+  if (kitProblem) out.kitProblem = kitProblem;
   return out;
 }
 
