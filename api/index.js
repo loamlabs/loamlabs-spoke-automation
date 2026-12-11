@@ -890,6 +890,10 @@ export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_
         return value;
     };
 
+    // KIT-BY-FREEHUB: the rear hub variant's custom.required_addon_by_freehub with the wheel's freehub type (the hub's spec_freehub, else the build's freehubType). A front wheel passes nothing, so a front hub
+    // never reads the field (fronts use required_addon_variants). Display only, like the flat kit list.
+    const kitByFreehubOf = (hub, position) => position === 'rear' ? { raw: getMeta(hub.variantId, hub.productId, 'required_addon_by_freehub'), freehubType: hub.spec_freehub || (buildRecipe.specs && buildRecipe.specs.freehubType) || null } : undefined;
+
         const calculateForPosition = (position) => {
         const rim = buildRecipe.components[`${position}Rim`];
         const hub = buildRecipe.components[`${position}Hub`];
@@ -1034,7 +1038,7 @@ export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_
                     targetTension: getMeta(rim.variantId, rim.productId, 'rim_target_tension_kgf', true, 120),
                     hubDimensions: hubDimensions,
                     ...rowOffsetInputs, // RIM-ROW-OFFSET: only when not 0
-                    ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants'), { berd: true, hubType, berdAdjust }) // HUB-KIT-NOTE: variant title and kit lines, display only; EXTRALITE-BERD: insert line, Berd wording, adjustment
+                    ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants'), { berd: true, hubType, berdAdjust }, kitByFreehubOf(hub, position)) // HUB-KIT-NOTE: variant title and kit lines, display only; EXTRALITE-BERD: insert line, Berd wording, adjustment
                 }
             };
         } else { // Steel spoke logic
@@ -1075,7 +1079,7 @@ if (hubType !== 'Straight Pull') {
                     left: { geo: lengthL.toFixed(2), stretch: calculateElongation(lengthL, tensionKgf, crossArea).toFixed(2), rounded: applyRounding(lengthL, 'Steel') },
                     right: { geo: lengthR.toFixed(2), stretch: calculateElongation(lengthR, tensionKgf, crossArea).toFixed(2), rounded: applyRounding(lengthR, 'Steel') }
                 },
-                inputs: { rim: rimTitleWithSize, hub: hub.title, spokes: spokes.title, rimAsymmetry: rimAsymmetry, erd: erd, washerPolicy: washerPolicy, washerThickness: washerThickness, finalErd: finalErd.toFixed(2), targetTension: tensionKgf, hubDimensions: hubDimensions, ...rowOffsetInputs, ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants')) } // HUB-KIT-NOTE: variant title and kit lines, display only
+                inputs: { rim: rimTitleWithSize, hub: hub.title, spokes: spokes.title, rimAsymmetry: rimAsymmetry, erd: erd, washerPolicy: washerPolicy, washerThickness: washerThickness, finalErd: finalErd.toFixed(2), targetTension: tensionKgf, hubDimensions: hubDimensions, ...rowOffsetInputs, ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants'), undefined, kitByFreehubOf(hub, position)) } // HUB-KIT-NOTE: variant title and kit lines, display only; KIT-BY-FREEHUB: the rear hub's kit for the wheel's freehub
             };
         }
     };
