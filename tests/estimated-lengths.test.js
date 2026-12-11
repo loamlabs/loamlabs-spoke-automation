@@ -83,8 +83,10 @@ test('the marker names the matched I9 rim, the ERD gap and (when there is one) t
 
 const parseCsv = (t) => { const rows = []; let r = [], c = '', q = false; for (let i = 0; i < t.length; i++) { const ch = t[i]; if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; } else if (ch === '"') q = true; else if (ch === ',') { r.push(c); c = ''; } else if (ch === '\n') { r.push(c.replace(/\r$/, '')); rows.push(r); r = []; c = ''; } else c += ch; } const h = rows.shift(); return rows.filter((x) => x.length > 1).map((x) => Object.fromEntries(h.map((k, i) => [k, x[i]]))); };
 const EST_ALL = parseCsv(fs.readFileSync(path.join(here, '..', 'data', 'i9-source', 'ESTIMATED_RIM_LENGTHS.csv'), 'utf8'));
-const EST = EST_ALL.filter((e) => e.method !== 'formula');      // the 82 rows of the neighbour rule (PR #18)
-const FORMULA = EST_ALL.filter((e) => e.method === 'formula');  // the 13 28h rims estimated by formula (2026-11-15)
+// Stan's Flow EX5 (2026-12-10): 4 more rows in the same file, tested on their own at the end of this file; the pinned 82 and 13 below stay exactly what they were.
+const STANS_EX5 = ['68251012202803', '68251012235571', '68251012268339', '68251012301107'];
+const EST = EST_ALL.filter((e) => e.method !== 'formula' && !STANS_EX5.includes(e.variant_id));      // the 82 rows of the neighbour rule (PR #18)
+const FORMULA = EST_ALL.filter((e) => e.method === 'formula' && !STANS_EX5.includes(e.variant_id));  // the 13 28h rims estimated by formula (2026-11-15)
 const ALLOWED = parseCsv(fs.readFileSync(path.join(here, '..', 'data', 'i9-source', 'I9_SYSTEM_ALLOWED_LIST.csv'), 'utf8'));
 
 test('data: 82 variants (80 non-I9 rims plus the two Stan\'s 29" 32h rims that used to borrow the Wanderer row), every one re-derives from the rule and the chart; none is I9-listed', () => {
@@ -402,7 +404,7 @@ const chartForRule = CHART_ROWS.map((r) => ({ ...r }));
 
 test('formula rows: 13 variants, every one re-derives from the rule; none has an I9 row within 4 mm; the allowance leaves NO I9 28h row short; the Astral 650b 28h stays out', () => {
   assert.equal(FORMULA.length, 13);
-  assert.equal(Object.keys(RIM_VARIANT_MAP).filter((id) => RIM_VARIANT_MAP[id].estimated && RIM_VARIANT_MAP[id].estimated.formula).length, 13);
+  assert.equal(Object.keys(RIM_VARIANT_MAP).filter((id) => RIM_VARIANT_MAP[id].estimated && RIM_VARIANT_MAP[id].estimated.formula && !STANS_EX5.includes(id)).length, 13);
   const a = formulaAllowances(chartForRule, 28);
   assert.equal(a.rows, 5); assert.ok(Math.abs(a.drive - 2.4198) < 0.001 && Math.abs(a.nonDrive - 2.9721) < 0.001, `allowances ${a.drive} ${a.nonDrive}`);
   assert.equal(formulaAllowances(chartForRule, 32), null, 'only the 28h hole count is served by the formula method');
@@ -464,4 +466,52 @@ test('an order with BOTH kinds: the offset line first, the formula line second, 
   const g = (erd) => ({ position: 'front', hubModel: 'Hydra2', holes: 28, erd, rimVariantId: ASTRAL_27_28, spokes: { left: 14, right: 14 }, cross: { left: 3, right: 3 } });
   assert.equal(resolveSystemLengths(g(559.5)).lengths.note.includes('out of date'), false);
   assert.match(resolveSystemLengths(g(565)).lengths.note, /store ERD 565 differs from 559\.5, the ERD this estimate was made from/);
+});
+
+/* ------------------------------------------------------------------ Stan's Flow EX5 in the System builder (Jerry 2026-12-10; the Grail MK5 stays out) */
+const EX5_ROWS = EST_ALL.filter((e) => STANS_EX5.includes(e.variant_id));
+
+test("Stan's Flow EX5: 4 variants, each re-derives from the rule and the chart (3 by the neighbour rule, the 27.5\" 28h by formula); Hydra2 rows only; none is I9-listed; effective ERD = stored ERD (washers 0)", () => {
+  assert.equal(EX5_ROWS.length, 4);
+  const allowedIds = new Set(ALLOWED.map((a) => a.variant_id));
+  const expect = { '68251012235571': [299, 300], '68251012202803': [303, 304], '68251012301107': [279, 280], '68251012268339': [284, 285] };
+  for (const e of EX5_ROWS) {
+    const site = { erd: Number(e.effective_erd), offset: Number(e.rim_offset), holes: Number(e.holes) };
+    assert.equal(Number(e.stored_erd), site.erd); assert.equal(site.offset, 3);
+    assert.equal(e.erd_basis, 'site'); assert.equal(allowedIds.has(e.variant_id), false);
+    if (e.method === 'formula') {
+      assert.equal(e.variant_id, '68251012268339'); assert.equal(estimateFromChart(site, CHART_ROWS).method, 'none');
+      assert.deepEqual([Number(e.drive_mm), Number(e.non_drive_mm)], estimateByFormula(site, CHART_ROWS).lengths);
+    } else {
+      const est = estimateFromChart(site, CHART_ROWS);
+      assert.equal(est.method, 'estimated'); assert.ok(/^H2 (28|32)h$/.test(est.row.hub) && Math.abs(est.gap) <= 4);
+      assert.deepEqual([est.row.model, est.row.partNumber, est.row.hub, est.gap, est.offsetGap, est.deltaDrive, est.deltaNonDrive, ...est.lengths],
+        [e.matched_model, e.matched_part, e.matched_hub, Number(e.erd_gap), Number(e.offset_gap), Number(e.delta_drive), Number(e.delta_non_drive), Number(e.drive_mm), Number(e.non_drive_mm)]);
+    }
+    assert.deepEqual([Number(e.drive_mm), Number(e.non_drive_mm)], expect[e.variant_id], e.variant_id);
+    const c = chartLengthsForRim(e.variant_id);
+    assert.ok(c && c.estimated && [c.driveColumn, c.nonDriveColumn].join() === expect[e.variant_id].join(), 'the map hands the order engine the same pair');
+    assert.equal(c.estimated.offset, 3); assert.equal(!!c.estimated.formula, e.method === 'formula');
+  }
+  // the Grail MK5 draft variants are NOT in the map (Jerry: the Grail stays out of the System builder)
+  for (const id of ['68251012432179', '68251012464947', '68251012497715', '68251012530483', '68251012563251']) assert.equal(chartLengthsForRim(id), null, id);
+});
+
+test("Stan's Flow EX5: the CHECK BEFORE BUILDING sentence is on exactly the two variants whose offset (3.0) is 1.5 mm or more from their I9 rim (29\" 28h, 27.5\" 32h); the 28h 27.5\" carries the formula line instead", () => {
+  const flag = Object.fromEntries(EX5_ROWS.filter((e) => e.method !== 'formula').map((e) => [e.variant_id, Math.abs(Number(e.offset_gap)) >= OFFSET_FLAG_MM]));
+  assert.deepEqual(flag, { '68251012235571': false, '68251012202803': true, '68251012301107': true });
+  assert.equal(RIM_VARIANT_MAP['68251012268339'].estimated.formula, true);
+});
+
+test("Stan's Flow EX5 through a real System order: the rear 29\" 32h gets 300 / 299 (Wanderer TR309 row, ERD gap -1, offset gap +1), marked in the note, the internal email, the sheet and the I9 list; no \"not calculated\"", async () => {
+  const id = '68251012235571', M = estimatedMarker({ model: 'Wanderer 29"', partNumber: 'TR309', gap: -1, offsetGap: 1 });
+  const o = rimOrder(id, 32, 95020, 'rear', "Stan's Flow EX5 Alloy Rim - 29\"");
+  const r = await reportOf(o); const l = r.lengths.rear;
+  assert.equal(l.pending, false); assert.deepEqual([l.left, l.right], [300, 299]);
+  assert.match(l.sourceText, /ESTIMATED from I9 System chart 2026, row Wanderer 29" TR309 \(this rim is not in I9's chart\)/);
+  assert.equal(l.extra, M); assert.ok(r.note.split('\n').includes(`  Lengths ${M}`)); assert.ok(!/not calculated/i.test(r.note));
+  assert.ok(r.html.includes(M.replace('29"', '29&quot;')) || r.html.includes(M), 'the internal email');
+  assert.ok(r.i9OrderList.text.includes(`[length ${M}]`));
+  const sw = buildOrderSheet({ orderData: o, calculatedAt: '2026-12-10T12:00:00.000Z' }).wheels[0].lengths;
+  assert.equal(sw.status, 'calculated'); assert.deepEqual([sw.rotorMm, sw.driveMm], [300, 299]); assert.equal(sw.chart.estimated, true);
 });
