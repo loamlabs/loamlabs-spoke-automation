@@ -1,7 +1,7 @@
 // EMAIL-LINES: two extra lines in the key inputs of the builder email and the order note: "Freehub body: SRAM XD" (rear wheel) and "Rule: <preconfigured rule name>".
 // Printed only when the value exists, so every order without them is byte-identical to before. Pure functions, no network.
 import { cartNippleOf, nippleInfoFor } from './nipple-build.js'; // NIPPLES-ROW; NIPPLE-LINE-NOTICE
-import { convertedNippleLinesOf, nippleLineWheels, nippleColorOfLine } from './nipple-lines.js'; // NIPPLE-LINE-NOTICE
+import { convertedNippleLinesOf, nippleLineWheels, nippleColorOfLine, isBuilderNippleLine, NIPPLE_TITLES, CONVERTED_UNIT_MAX } from './nipple-lines.js'; // NIPPLE-LINE-NOTICE
 import { variantPartsOf, isPerSpokeLine, wheelsOfLine } from './per-spoke.js'; // PER-SPOKE-LINE-NOTICE
 import { propValue, spokeCountOf } from './system-build.js'; // PER-SPOKE-LINE-NOTICE
 
@@ -139,16 +139,58 @@ export function perSpokeLineNotice(orderData, buildRecipe) {
   }
 }
 
+// NIPPLE-LINE-MISSING: a wheel whose nipples are priced per nipple, on an order with no nipple line for it (removed from the cart, or never added), is not charged and no nipple stock is deducted.
+// The sign that a wheel is priced per nipple is its own _build: perUnit on the nipple component, or a component price below $2.00 (a page that counted the nipple once per wheel). Quiet for:
+// flat per-wheel builds ($19.99 / $25.99), I9 System wheels, preconfigured (_Preconfigured_Rule) one-line sets, own / included / virtual nipples, and nipple products other than the two builder ones.
+function missingNippleLineNotices(orderData, buildRecipe) {
+  const items = Array.isArray(orderData && orderData.line_items) ? orderData.line_items : [];
+  const buildLine = items.find((li) => li && propValue(li, '_is_custom_wheel_build') === 'true' && propValue(li, '_build') != null);
+  if (!buildLine || !buildRecipe || buildRecipe.system || propValue(buildLine, '_Preconfigured_Rule') != null) return [];
+  const lc = (s) => String(s == null ? '' : s).trim().toLowerCase();
+  const buildId = propValue(buildLine, '_BuildID');
+  const nippleLines = items.filter((li) => {
+    if (!isBuilderNippleLine(li)) return false;
+    const id = propValue(li, '_BuildID');
+    return !(buildId != null && id != null && String(id) !== String(buildId));
+  });
+  const wheelsOfBuild = POS.filter((p) => lc(buildRecipe.buildType) === 'wheel set' || lc(buildRecipe.buildType) === p);
+  const groups = new Map();
+  for (const p of wheelsOfBuild) {
+    const comp = buildRecipe.components && buildRecipe.components[`${p}Nipples`];
+    if (!comp || comp.isVirtual || comp.supplied || comp.isIncluded || comp.vendor === 'Your Own Component') continue;
+    if (!NIPPLE_TITLES.some((t) => lc(t) === lc(comp.title))) continue;
+    const unitCents = Number((comp.perUnit && comp.perUnit.unitCents) || comp.price);
+    if (!(unitCents > 0 && unitCents < CONVERTED_UNIT_MAX * 100)) continue; // flat per-wheel price: not a per-nipple wheel
+    if (nippleLines.some((li) => lc(li.title || li.name) === lc(comp.title) && nippleLineWheels(li).includes(p))) continue;
+    const key = `${comp.title}|${unitCents}`;
+    if (!groups.has(key)) groups.set(key, { title: String(comp.title).trim(), unit: unitCents / 100, wheels: [] });
+    groups.get(key).wheels.push(p);
+  }
+  const orderNo = orderData.order_number || orderData.name;
+  const tag = orderNo ? ` (order #${String(orderNo).replace(/^#/, '')})` : '';
+  return [...groups.values()].map((g) => {
+    const counts = g.wheels.map((p) => spokeCountOf(buildRecipe, p));
+    const where = g.wheels.length === 2 ? 'front and rear wheels' : `${g.wheels[0]} wheel`;
+    const known = counts.every((n) => n);
+    const total = counts.reduce((a, b) => a + (b || 0), 0);
+    const need = !known ? 'nipples' : g.wheels.length === 2 ? `${counts[0]} front + ${counts[1]} rear = ${plural(total, 'nipple')}` : `${counts[0]} ${g.wheels[0]} nipples`;
+    const cost = known ? ` and the order is under-charged by about ${money(total * g.unit)} (${total} x ${money(g.unit)} before any discount)` : '';
+    return `NIPPLE LINE MISSING${tag}: ${g.title}, ${where}: the build needs ${need} but the order has no nipple line for ${g.wheels.length === 2 ? 'them' : 'it'}, so no nipple stock was deducted${cost}. Ask the customer for the difference or cancel before building`;
+  });
+}
+
 // NIPPLE-LINE-NOTICE (nipple per-count): builder nipple products sell per nipple (unit price below $2.00): the nipple cart line holds quantity = the wheel's hole count, one line per colour on
 // a mixed wheel (a merged Front/Rear line = front + rear). A converted line whose quantity differs from the wheel's count is an under-charge (too LOW: a stale tab or cart still adds ONE nipple) or an
 // over-charge (too HIGH); a right total with the wrong colours is a colour mismatch against the Studio's colour counts. Same mechanism as perSpokeLineNotice: note WARNINGS, red box, subject ACTION REQUIRED.
 //  - Only converted lines are ever judged (unit price below $2.00 on the two builder nipple products). Old flat lines ($19.99 / $25.99, quantity 1 per wheel) and every other line are never touched.
 //  - Only lines of THIS build (same _BuildID) whose product is the nipple product of this build's recipe. A solid wheel expects one colour x the hole count; a mixed wheel the Studio's colour counts.
+//  - A wheel priced per nipple that arrives with NO nipple line at all is reported too (NIPPLE-LINE-MISSING, below).
 //  - Never throws: an order whose lines cannot be read gives one neutral sentence.
 export function nippleLineNotice(orderData, buildRecipe) {
   try {
+    const out = missingNippleLineNotices(orderData, buildRecipe); // NIPPLE-LINE-MISSING
     const lines = convertedNippleLinesOf(orderData);
-    if (!lines.length) return [];
+    if (!lines.length) return out;
     const comps = (buildRecipe && buildRecipe.components) || {};
     const orderNo = orderData && (orderData.order_number || orderData.name);
     const tag = orderNo ? ` (order #${String(orderNo).replace(/^#/, '')})` : '';
@@ -165,7 +207,6 @@ export function nippleLineNotice(orderData, buildRecipe) {
       if (!groups.has(key)) groups.set(key, { title: String(li.title || li.name || '').trim(), wheels, lines: [] });
       groups.get(key).lines.push(li);
     }
-    const out = [];
     for (const g of groups.values()) {
       const counts = g.wheels.map((p) => spokeCountOf(buildRecipe, p));
       if (counts.some((n) => !n)) continue; // no hole count for a wheel of this group: nothing to compare against
