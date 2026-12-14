@@ -205,3 +205,66 @@ test('a master / preset order (no nipple lines at all, nipples only in the recip
   assert.equal(/NIPPLE LINE|NIPPLES USED|NIPPLES TO PULL/.test(r.note + r.emails[0].html), false);
   assert.equal(r.inventoryAdjustments.length, 4, 'the spokes only: the engine still does not deduct nipples for masters (Jerry deducts them by hand)');
 });
+
+/* ------------------------------------------------------------------ NIPPLE-LINE-MISSING */
+const editRecipe = (o, fn) => {
+  const b = o.line_items.find((li) => (li.properties || []).some((p) => p.name === '_build'));
+  const p = b.properties.find((x) => x.name === '_build'); const r = JSON.parse(p.value); fn(r, b); p.value = JSON.stringify(r); return o;
+};
+// ONE is a 32h wheel set in Sapim Brass Nipples: price both wheels per nipple the way the builder saves them
+const priced = (o, unitCents = 63) => editRecipe(o, (r) => { for (const pos of ['front', 'rear']) Object.assign(r.components[`${pos}Nipples`], { price: unitCents * 32, perUnit: { unitCents, count: 32 } }); });
+const without = (o) => { o.line_items = o.line_items.filter((li) => !isNip(li)); return o; };
+
+test('missing line: a per-nipple wheel set with no nipple line at all is reported once, with the count and the amount', () => {
+  const o = without(priced(order(ONE))); o.order_number = 90304;
+  const out = notice(o);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^NIPPLE LINE MISSING \(order #90304\): Sapim Brass Nipples, front and rear wheels: the build needs 32 front \+ 32 rear = 64 nipples but the order has no nipple line for them/);
+  assert.match(out[0], /under-charged by about \$40\.32 \(64 x \$0\.63 before any discount\)/);
+});
+
+test('missing line: only the wheel without a line is reported; a merged Front/Rear line covers both', () => {
+  const frontOnly = priced(perNipple(order(ONE), [{ colour: 'Silver', wheel: 'Front', qty: 32 }]));
+  const out = notice(frontOnly);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^NIPPLE LINE MISSING.*rear wheel: the build needs 32 rear nipples but the order has no nipple line for it.*\$20\.16/);
+  assert.deepEqual(notice(priced(solid(32))), []);
+  const merged = priced(perNipple(order(ONE), [{ colour: 'Black', wheel: 'Front/Rear', qty: 64 }]));
+  assert.equal(notice(merged).some((n) => /MISSING/.test(n)), false);
+});
+
+test('missing line: a page that counted the nipple once per wheel (price 63, no perUnit) and sent no line is reported too', () => {
+  const o = without(editRecipe(order(ONE), (r) => { for (const pos of ['front', 'rear']) r.components[`${pos}Nipples`].price = 63; }));
+  assert.match(notice(o).join(' '), /NIPPLE LINE MISSING.*64 nipples/);
+});
+
+test('missing line: quiet for flat per-wheel builds, System wheels, preconfigured sets, own / virtual nipples and a wheel the build does not have', () => {
+  assert.deepEqual(notice(without(order(ONE))), [], 'flat per-wheel price');
+  assert.deepEqual(notice(without(editRecipe(priced(order(ONE)), (r) => { r.system = { any: true }; }))), [], 'I9 System');
+  assert.deepEqual(notice(without(editRecipe(priced(order(ONE)), (r, line) => { line.properties.push({ name: '_Preconfigured_Rule', value: 'Any rule' }); }))), [], 'preconfigured one-line set');
+  for (const flag of [{ isVirtual: true }, { supplied: true }, { vendor: 'Your Own Component' }]) {
+    assert.deepEqual(notice(without(editRecipe(priced(order(ONE)), (r) => { Object.assign(r.components.frontNipples, flag); Object.assign(r.components.rearNipples, flag); }))), [], JSON.stringify(flag));
+  }
+  const frontBuild = perNipple(order(ONE), [{ colour: 'Silver', wheel: 'Front', qty: 32 }]);
+  assert.deepEqual(notice(editRecipe(priced(frontBuild), (r) => { r.buildType = 'Front'; })), [], 'a leftover rear component of a front-only build');
+});
+
+test('missing line: another build\'s nipple line does not count for this build', () => {
+  const o = priced(solid(32));
+  for (const li of o.line_items.filter(isNip)) li.properties = [...li.properties.filter((p) => p.name !== '_BuildID'), { name: '_BuildID', value: 'some-other-build' }];
+  assert.match(notice(o).join(' '), /NIPPLE LINE MISSING.*64 nipples/);
+});
+
+test('whole webhook, no nipple line: NIPPLE LINE MISSING in the note WARNINGS, the red box, and ACTION REQUIRED in the subject; stock and lengths unchanged', async () => {
+  const good = priced(solid(32)), gone = without(priced(order(ONE)));
+  good.order_number = gone.order_number = 90305;
+  const a = await runWebhook(INDEX, 'orders/create', good, { mock: mockFor(good) });
+  const b = await runWebhook(INDEX, 'orders/create', gone, { mock: mockFor(gone) });
+  assert.equal(b.status, 200);
+  assert.ok(/^ACTION REQUIRED: Spoke Calculation Complete for Order #90305/.test(b.emails[0].subject), b.emails[0].subject);
+  assert.ok(b.emails[0].html.includes('Check this order by hand') && b.emails[0].html.includes('NIPPLE LINE MISSING'));
+  assert.ok(b.note.includes('NIPPLE LINE MISSING'));
+  assert.ok(!/^ACTION REQUIRED/.test(a.emails[0].subject), a.emails[0].subject);
+  assert.equal(/NIPPLE LINE/.test(a.note + a.emails[0].html), false);
+  assert.deepEqual(a.inventoryAdjustments, b.inventoryAdjustments);
+});
