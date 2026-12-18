@@ -12,6 +12,7 @@ import {
 // I9-SYSTEM: Industry Nine System builds (Spoke Color Studio) take their own report path; Standard builds are untouched.
 import { findSystemBuildRecipe, findWheelBuildLineItem } from '../_lib/system-build.js';
 import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: hub-choice orders name the rim color in the report
+import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, isBerdSpokes } from '../_lib/berd-hub-check.js'; // BERD-NO-RADIAL, BERD-HUB-FLAG
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
 import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
@@ -570,6 +571,10 @@ async function handleOrderCreate(orderData) {
                     const wrong = [...perSpokeLineNotice(orderData, buildRecipe), ...nippleLineNotice(orderData, buildRecipe)].map((n) => `${n}.`); // NIPPLE-LINE-NOTICE: the same box and subject for a nipple line whose quantity is not the wheel's hole count
                     if (wrong.length) { buildReport.attention = [...(buildReport.attention || []), ...wrong]; buildReport.errors = [...(buildReport.errors || []), ...wrong]; }
                 }
+                { // BERD-HUB-FLAG: a hub flagged no or check in the store (custom.berd_compatible) with Berd spokes: note WARNINGS, red box, ACTION REQUIRED subject. Lengths and stock are not affected.
+                    const flagged = berdFlagNotices(buildReport);
+                    if (flagged.length) { buildReport.attention = [...(buildReport.attention || []), ...flagged]; buildReport.errors = [...(buildReport.errors || []), ...flagged]; }
+                }
                 console.log("✅ Initial Build Report:", JSON.stringify(buildReport, null, 2));
 
                 // Clear cache before starting processing
@@ -958,6 +963,14 @@ export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_
     crossR = defaultCross;
 }
         
+        // BERD-NO-RADIAL (Jerry, Dec 17): Berd spokes are never laced radial. Where the rules above would lace this wheel radial (the front rim brake default, or a manual cross value of 0)
+        // and the spokes are Berd, lace BERD_NO_RADIAL_CROSS instead. Steel spokes and every non-radial wheel pass through unchanged.
+        if (isBerdSpokes(spokes) && !(crossL > 0 && crossR > 0)) {
+            const fromRule = lacingAlert && lacingAlert.startsWith('Front Rim Brake');
+            crossL = berdCross(crossL, true); crossR = berdCross(crossR, true);
+            lacingAlert = berdNoRadialAlert(fromRule ? 'front wheel, rim brake, 24 holes or fewer' : "the hub's manual cross value was 0");
+        }
+
         const hubType = getMeta(hub.variantId, hub.productId, 'hub_type');
 
         const hubDimensions = {
@@ -1037,6 +1050,7 @@ export function runCalculationEngine(buildRecipe, componentData, rimColorPolicy_
                     finalErd: finalErd.toFixed(2), 
                     targetTension: getMeta(rim.variantId, rim.productId, 'rim_target_tension_kgf', true, 120),
                     hubDimensions: hubDimensions,
+                    ...(() => { const f = berdFlagInputs(getMeta(hub.variantId, hub.productId, 'berd_compatible'), getMeta(hub.variantId, hub.productId, 'berd_note')); return f ? { berdFlag: { ...f, hub: hub.title } } : {}; })(), // BERD-HUB-FLAG: only when the hub is flagged no or check; nothing otherwise
                     ...rowOffsetInputs, // RIM-ROW-OFFSET: only when not 0
                     ...hubInputsExtras(hub, getMeta(hub.variantId, hub.productId, 'required_addon_variants'), { berd: true, hubType, berdAdjust }, kitByFreehubOf(hub, position)) // HUB-KIT-NOTE: variant title and kit lines, display only; EXTRALITE-BERD: insert line, Berd wording, adjustment
                 }
