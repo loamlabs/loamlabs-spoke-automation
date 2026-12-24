@@ -14,7 +14,7 @@ import { findSystemBuildRecipe, findWheelBuildLineItem } from '../_lib/system-bu
 import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: hub-choice orders name the rim color in the report
 import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLengthWarnings, berdLengthNotices, isBerdSpokes } from '../_lib/berd-hub-check.js'; // BERD-NO-RADIAL, BERD-HUB-FLAG
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
-import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
+import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
@@ -412,7 +412,11 @@ function spareSpokesOnlyWork(orderData) {
         if (!claimSystemOrder(key ? 'spares-only:' + key : key)) return null;
         return async () => {
             const read = readSpareLines(orderData);
-            try { const sent = await sendSystemEmail({ report: buildSparesOnlyEmail({ orderData, read }) }); console.log(`✅ SYSTEM-SPARES: spares-only email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`); }
+            try {
+                const report = buildSparesOnlyEmail({ orderData, read });
+                const road = roadBodyNotices(orderData); // ROAD-FREEHUB-FLAG: a road body bought on the same order as loose spares
+                if (road.length) { report.html = report.html.replace('<h2>', () => `<p style="color:#D8000C;background-color:#FFD2D2;padding:10px;border-radius:3px"><strong>Check this order by hand:</strong> ${road.map(escapeText).join(' ')}</p><h2>`); report.subject = `ACTION REQUIRED: ${report.subject}`; }
+                const sent = await sendSystemEmail({ report }); console.log(`✅ SYSTEM-SPARES: spares-only email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`); }
             catch (error) { console.error(`🚨 SYSTEM-SPARES: the spares-only email for order #${orderData.order_number} failed:`, error); }
         };
     } catch (error) { console.error('SYSTEM-SPARES: spares-only check failed:', error); return null; }
@@ -455,7 +459,7 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
                 const notice = extraBuildNotice(orderData, findWheelBuildLineItem(orderData));
                 // NOT in the order note: the customer reads the note (packing slip), so every warning lives in the internal email and the subject only
                 // SYSTEM-SPARES: a spares line that could not be read or taken (no length, unknown build, product id not set) is a red line too, and puts ACTION REQUIRED in the subject
-                const notices = [notice, ...(report.spares && Array.isArray(report.spares.problems) ? report.spares.problems : [])].filter(Boolean);
+                const notices = [...roadBodyNotices(orderData), notice, ...(report.spares && Array.isArray(report.spares.problems) ? report.spares.problems : [])].filter(Boolean);
                 if (notices.length) { report.html = addAttentionNotice(report.html, notices); report.subject = `ACTION REQUIRED: ${report.subject}`; }
             }
             report.imageErrors.forEach(e => console.error('I9-SYSTEM image:', e));
@@ -661,6 +665,9 @@ async function handleOrderCreate(orderData) {
                     if (long.notices.length) buildReport.attention = [...(buildReport.attention || []), ...long.notices];
                     if (long.cuts.length) buildReport.cutToOrder = long.cuts;
                 } catch (error) { console.error('LONG-SPOKE-FEE: step skipped:', error); }
+
+                // ROAD-FREEHUB-FLAG: first in the red box and ACTION REQUIRED in the subject. attention only, never errors: errors are printed in the order note.
+                { const road = roadBodyNotices(orderData); if (road.length) buildReport.attention = [...road, ...(buildReport.attention || [])]; }
 
                 // --- NOTE PRESERVATION LOGIC ---
                 let finalNote = formatNote(buildReport);

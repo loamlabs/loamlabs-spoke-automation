@@ -36,6 +36,42 @@ export function attachOrderLines(report, buildRecipe, lineProperties) {
   return report;
 }
 
+// ROAD-FREEHUB-FLAG: a road freehub body for a 12x148mm hub is bought separately and fitted in the shop. Its variant title holds "(12x148 hub)". One red line per body, read from
+// the order's own lines (so it covers several wheelsets and a hub bought alone); the build recipes are read only when no line names such a body. Internal texts only: never the
+// order note (the customer reads it on the packing slip). Returns [] for every other order. Never throws.
+const ROAD_BODY = /\(12x148 hub\)/i;
+function roadBodyText(productTitle, variantTitle) {
+  const product = String(productTitle || '').trim(), variant = String(variantTitle || '').trim();
+  const type = /^XD-?R\b/i.test(variant) ? 'XD-R' : /^HG\b/i.test(variant) ? 'HG-R' : null;
+  const maker = (/^(.*?)(?:\s+Ratchet(?:\s+EXP)?)?\s+Freehub$/i.exec(product) || [])[1];
+  if (!type || !maker) return { what: [product, variant].filter(Boolean).join(' - '), source: '' };
+  return { what: `${maker} ${type}`, source: ` (${product})` };
+}
+export function roadBodyNotices(orderData) {
+  try {
+    const items = (Array.isArray(orderData && orderData.line_items) ? orderData.line_items : []).filter((li) => li && typeof li === 'object');
+    const counts = new Map();
+    const add = (productTitle, variantTitle, quantity) => {
+      const t = roadBodyText(productTitle, variantTitle), key = `${t.what}|${t.source}`, q = Math.floor(Number(quantity));
+      const n = Number.isFinite(q) && q > 0 ? q : 1;
+      counts.set(key, { ...t, n: (counts.has(key) ? counts.get(key).n : 0) + n });
+    };
+    for (const li of items) if (ROAD_BODY.test(String(li.variant_title || ''))) add(li.title, li.variant_title, li.quantity);
+    if (!counts.size) {
+      for (const li of items) {
+        if (propValue(li, '_is_custom_wheel_build') !== 'true') continue;
+        let body = null;
+        try { body = JSON.parse(propValue(li, '_build')).components.rearComponentFreehub; } catch { body = null; }
+        if (body && ROAD_BODY.test(String(body.variantTitle || ''))) add(body.title, body.variantTitle, li.quantity);
+      }
+    }
+    return [...counts.values()].map((c) => `ORDER ROAD FREEHUB BODY: ${c.what}${c.n > 1 ? ` x${c.n}` : ''}${c.source}.`);
+  } catch (error) {
+    console.error('ROAD-FREEHUB-FLAG: could not read the order lines:', error);
+    return [];
+  }
+}
+
 export const escapeText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // NIPPLES-ROW: "Nipples: Sapim Brass Nipples (Silver)" in the key inputs of a wheel of a Standard studio build (the theme's standardStudio key) whose nipples are ONE color.
