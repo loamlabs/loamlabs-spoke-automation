@@ -72,6 +72,18 @@ export function roadBodyNotices(orderData) {
   }
 }
 
+// The internal email for an order with a road body but no wheel build and no loose spares (a hub bought alone). Nothing is written to the order.
+export function buildRoadBodyOnlyEmail({ orderData, road }) {
+  const o = orderData || {};
+  const n = o.order_number != null ? o.order_number : (o.name || 'n/a');
+  const adminUrl = o.id && process.env.SHOPIFY_STORE_DOMAIN ? `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/orders/${o.id}` : null;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div class="container" style="font-family:Arial,sans-serif;max-width:640px">
+    <h2>Road freehub body to order for order #${escapeText(n)}</h2>
+    <ul style="color:#D8000C;background-color:#FFD2D2;padding:10px 10px 10px 28px;border-radius:3px">${road.map((t) => `<li><strong>${escapeText(t)}</strong></li>`).join('')}</ul>
+    <p>This order has no wheel build, so there is no spoke report. Nothing was written to the order.${adminUrl ? ` <a href="${escapeText(adminUrl)}">Open the order</a>` : ''}</p></div></body></html>`;
+  return { subject: `ACTION REQUIRED: order #${n}: road freehub body to order`.replace(/[\r\n]+/g, ' '), html, images: [] };
+}
+
 export const escapeText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // NIPPLES-ROW: "Nipples: Sapim Brass Nipples (Silver)" in the key inputs of a wheel of a Standard studio build (the theme's standardStudio key) whose nipples are ONE color.

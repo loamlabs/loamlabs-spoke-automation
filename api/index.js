@@ -14,7 +14,7 @@ import { findSystemBuildRecipe, findWheelBuildLineItem } from '../_lib/system-bu
 import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: hub-choice orders name the rim color in the report
 import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLengthWarnings, berdLengthNotices, isBerdSpokes } from '../_lib/berd-hub-check.js'; // BERD-NO-RADIAL, BERD-HUB-FLAG
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
-import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
+import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
@@ -352,7 +352,10 @@ async function sendPlainFailureEmail(orderData, error, kind, state = {}) {
     const n = orderData && orderData.order_number;
     if (state.internalSent) return true;
     try {
-        const sent = await sendSystemEmail({ report: buildFailureEmail({ orderData, error, kind }) });
+        const report = buildFailureEmail({ orderData, error, kind });
+        const road = roadBodyNotices(orderData); // ROAD-FREEHUB-FLAG: the red line also on the plain failure email
+        if (road.length) { report.html = addAttentionNotice(report.html, road); report.subject = `ACTION REQUIRED: ${report.subject}`; }
+        const sent = await sendSystemEmail({ report });
         state.internalSent = true;
         console.log(`✅ ORDER #${n}: plain failure email sent. Resend ID: ${sent.id}`);
         return true;
@@ -406,18 +409,26 @@ async function systemStockStep(orderData, report, html) {
 // after the answer, or null (no spares lines, switch off, or a duplicate delivery on this instance). Never throws.
 function spareSpokesOnlyWork(orderData) {
     try {
-        if (spareSpokesMode() === 'off') return null;
-        if (!(orderData.line_items || []).some((li) => looksLikeSpares(li))) return null;
-        const key = orderData.admin_graphql_api_id || (orderData.id != null ? 'spares-only:' + String(orderData.id) : null);
-        if (!claimSystemOrder(key ? 'spares-only:' + key : key)) return null;
+        const spares = spareSpokesMode() !== 'off' && (orderData.line_items || []).some((li) => looksLikeSpares(li));
+        const road = roadBodyNotices(orderData); // ROAD-FREEHUB-FLAG: a hub bought alone with a road body also gets one short internal email
+        if (!spares && !road.length) return null;
+        const prefix = spares ? 'spares-only:' : 'road-body:';
+        const key = orderData.admin_graphql_api_id || (orderData.id != null ? prefix + String(orderData.id) : null);
+        if (!claimSystemOrder(key ? prefix + key : key)) return null;
         return async () => {
-            const read = readSpareLines(orderData);
+            const what = spares ? 'SYSTEM-SPARES: spares-only' : 'ROAD-FREEHUB-FLAG: road body';
             try {
-                const report = buildSparesOnlyEmail({ orderData, read });
-                const road = roadBodyNotices(orderData); // ROAD-FREEHUB-FLAG: a road body bought on the same order as loose spares
-                if (road.length) { report.html = report.html.replace('<h2>', () => `<p style="color:#D8000C;background-color:#FFD2D2;padding:10px;border-radius:3px"><strong>Check this order by hand:</strong> ${road.map(escapeText).join(' ')}</p><h2>`); report.subject = `ACTION REQUIRED: ${report.subject}`; }
-                const sent = await sendSystemEmail({ report }); console.log(`✅ SYSTEM-SPARES: spares-only email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`); }
-            catch (error) { console.error(`🚨 SYSTEM-SPARES: the spares-only email for order #${orderData.order_number} failed:`, error); }
+                let report;
+                if (spares) {
+                    report = buildSparesOnlyEmail({ orderData, read: readSpareLines(orderData) });
+                    if (road.length) { // ROAD-FREEHUB-FLAG: a road body bought on the same order as loose spares
+                        report.html = report.html.replace('<h2>', () => `<p style="color:#D8000C;background-color:#FFD2D2;padding:10px;border-radius:3px"><strong>Check this order by hand:</strong> ${road.map(escapeText).join(' ')}</p><h2>`);
+                        report.subject = `ACTION REQUIRED: ${report.subject}`;
+                    }
+                } else report = buildRoadBodyOnlyEmail({ orderData, road });
+                const sent = await sendSystemEmail({ report }); console.log(`✅ ${what} email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`);
+            }
+            catch (error) { console.error(`🚨 ${what} email for order #${orderData.order_number} failed:`, error); }
         };
     } catch (error) { console.error('SYSTEM-SPARES: spares-only check failed:', error); return null; }
 }

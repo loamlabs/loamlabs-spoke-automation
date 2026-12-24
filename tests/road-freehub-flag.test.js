@@ -73,8 +73,32 @@ test('no wheel build but loose spares on the order: the spares email carries the
   assert.ok(!html(plain).includes('ORDER ROAD')); assert.doesNotMatch(plain.emails[0].subject, /ACTION/);
 });
 
-test('hub bought alone (no wheel build, no spares): today no email is sent and nothing is written, and this change does not alter that', async () => {
-  const o = preconfiguredOrder(); o.line_items = [body('Onyx Freehub', XDR)];
+test('hub bought alone with a road body: one short internal email, nothing written', async () => {
+  const o = preconfiguredOrder(); o.line_items = [body('Onyx Freehub', XDR, 2), body('DT Swiss Ratchet Freehub', HGR)];
+  const r = await run(o);
+  assert.equal(r.status, 200); assert.equal(r.emails.length, 1); assert.ok(!r.note); assert.deepEqual(r.inventoryAdjustments, []);
+  assert.equal(r.emails[0].subject, 'ACTION REQUIRED: order #90301: road freehub body to order');
+  assert.ok(html(r).includes('ORDER ROAD FREEHUB BODY: Onyx XD-R x2 (Onyx Freehub).'));
+  assert.ok(html(r).includes('ORDER ROAD FREEHUB BODY: DT Swiss HG-R (DT Swiss Ratchet Freehub).'));
+});
+
+test('hub bought alone without a road body: still no email', async () => {
+  const o = preconfiguredOrder(); o.line_items = [body('Onyx Freehub', 'XD-R')];
   const r = await run(o);
   assert.equal(r.status, 200); assert.equal(r.emails.length, 0); assert.ok(!r.note);
+});
+
+test('the road email is sent even with spare spokes switched off', async () => {
+  const o = preconfiguredOrder(); o.line_items = [body('Onyx Freehub', XDR)];
+  const r = await run(o, createMock(preconfiguredMock()), { SYSTEM_SPARES: 'off' });
+  assert.equal(r.emails.length, 1); delete process.env.SYSTEM_SPARES;
+});
+
+test('the report email cannot be sent: the plain failure email carries the red line; without a road body it does not', async () => {
+  const fail = (o) => runWebhook(INDEX, 'orders/create', o, { mock: createMock(preconfiguredMock()), sdkError: 'sdk down' });
+  const withIt = await fail(withBody(preconfiguredOrder(), body('Onyx Freehub', XDR)));
+  const without = await fail(preconfiguredOrder());
+  const e = withIt.restEmails[0];
+  assert.match(e.subject, /^ACTION REQUIRED: .*REPORT FAILED/); assert.ok(e.html.includes('<strong>Check this order by hand:</strong> ORDER ROAD FREEHUB BODY: Onyx XD-R (Onyx Freehub).'));
+  assert.ok(!without.restEmails[0].html.includes('ORDER ROAD')); assert.doesNotMatch(without.restEmails[0].subject, /ACTION/);
 });
