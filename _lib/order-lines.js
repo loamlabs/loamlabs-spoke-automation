@@ -23,6 +23,61 @@ export function ruleNameOf(lineProperties) {
   return v || null;
 }
 
+// HOPE-ORDER-LINES: what has to be ordered from Hope that the store's part names do not say. INTERNAL ONLY (builder email and order sheet), never the order note: the customer reads it.
+//  (a) Pro 5 DH rear hub: Hope sells it with its own body in the hub code. "HG" is the STEEL body (code ends ST), not the aluminium one of the store's freehub choice; XD ends XD.
+//      The full code is rebuilt from the holes, colour and spacing (the pattern read on Hope's order site, Dec 24 2026), so it is flagged to be checked. Hope sells DH in 32h and 36h only.
+//  (b) Pro 5 Hook Flange front hub on a 15mm axle: one shell, plus the 15mm spacer kit HUB489. A 12mm axle is the hub as shipped: no line.
+const HOPE_COLORS = { black: 'N', blue: 'B', orange: 'C', purple: 'PU', red: 'R', silver: 'S', smoke: 'K' };
+
+function hopeHub(buildRecipe, pos) {
+  const hub = buildRecipe && buildRecipe.components && buildRecipe.components[`${pos}Hub`];
+  if (!hub || String(hub.vendor || '').trim().toLowerCase() !== 'hope') return null;
+  const option = (name) => {
+    const o = (Array.isArray(hub.selectedOptions) ? hub.selectedOptions : []).find((x) => x && x.name === name);
+    return o && typeof o.value === 'string' ? o.value.trim() : '';
+  };
+  const parts = String(hub.variantTitle || '').split(' / ').map((s) => s.trim());
+  return {
+    title: String(hub.title || ''),
+    spacing: option('Hub Spacing') || parts.find((s) => /\d+x\d+mm/i.test(s)) || '',
+    holes: (/^(\d+)h$/i.exec(option('Spoke Count') || parts.find((s) => /^\d+h$/i.test(s)) || '') || [])[1] || '',
+    color: HOPE_COLORS[(option('Color') || parts.find((s) => Object.hasOwn(HOPE_COLORS, s.toLowerCase())) || '').toLowerCase()] || ''
+  };
+}
+
+/** { freehub, code } for a Hope DH rear hub with an HG or XD body; null for every other build. */
+export function hopeDhOrder(buildRecipe) {
+  const hub = hopeHub(buildRecipe, 'rear');
+  if (!hub || !/\(DH\)/i.test(hub.spacing)) return null;
+  const c = buildRecipe.components.rearComponentFreehub;
+  const body = String((c && c.variantTitle) || '').trim().toUpperCase();
+  const end = body === 'HG' ? 'ST' : body === 'XD' ? 'XD' : null;
+  if (!end) return null;
+  const freehub = end === 'ST' ? 'Shimano HG STEEL body (Hope code ends ST), not the aluminium HG body' : 'XD (code ends XD)';
+  const width = (/^12x(148|150|157)mm/i.exec(hub.spacing) || [])[1];
+  const code = width && /^(32|36)$/.test(hub.holes) && hub.color ? `RHP5DH${hub.holes}${hub.color}${width}${end}` : null;
+  return { freehub, code };
+}
+
+/** The extra Hope order lines of one wheel; [] for every wheel that needs none. */
+export function hopeOrderLines(buildRecipe, pos) {
+  if (pos === 'rear') {
+    const dh = hopeDhOrder(buildRecipe);
+    return dh && dh.code ? [`Hope hub part code: ${dh.code} (rebuilt, check against Hope's order page)`] : [];
+  }
+  const hub = hopeHub(buildRecipe, 'front');
+  if (!hub || !/hook(ed)? flange/i.test(hub.title)) return [];
+  const spacing = hub.spacing || hub.title; // the one-spacing Hook Flange product names it only in its title
+  return /\b15x1[01]0/i.test(spacing) ? ['Order the Hook Flange front hub PLUS the 15mm spacer kit HUB489'] : [];
+}
+
+/** The same lines for the order sheet (order-level checks), each naming its wheel. */
+export function hopeSheetChecks(buildRecipe) {
+  const dh = hopeDhOrder(buildRecipe);
+  const body = dh ? [`Rear hub: Freehub body: ${dh.freehub}`] : [];
+  return [...hopeOrderLines(buildRecipe, 'front').map((t) => `Front hub: ${t}`), ...body, ...hopeOrderLines(buildRecipe, 'rear').map((t) => `Rear hub: ${t}`)];
+}
+
 /** Put the two values on the wheels' inputs (rear gets the freehub body, both get the rule). Wheels that did not calculate have no inputs and are skipped. */
 export function attachOrderLines(report, buildRecipe, lineProperties) {
   const freehub = freehubBodyName(buildRecipe), rule = ruleNameOf(lineProperties);
@@ -32,6 +87,10 @@ export function attachOrderLines(report, buildRecipe, lineProperties) {
     if (!w || !w.calculationSuccessful || !w.inputs) continue;
     if (pos === 'rear' && freehub) w.inputs.freehubBody = freehub;
     if (rule) w.inputs.ruleName = rule;
+    // HOPE-ORDER-LINES: separate keys, read by the builder email only, so the order note stays as it was
+    const dh = pos === 'rear' ? hopeDhOrder(buildRecipe) : null, hope = hopeOrderLines(buildRecipe, pos);
+    if (dh) w.inputs.hopeFreehub = dh.freehub;
+    if (hope.length) w.inputs.hopeLines = hope;
   }
   return report;
 }

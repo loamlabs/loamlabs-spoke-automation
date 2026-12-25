@@ -1328,7 +1328,8 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
     const berdInsertRowHtml = wheel.inputs.berdInsertNote ? `\n                <tr><td>Berd inserts</td><td style="color:#9F6000"><strong>${escapeText(wheel.inputs.berdInsertNote)}</strong></td></tr>` : ''; // EXTRALITE-BERD
     const berdAdjustRowHtml = wheel.inputs.berdAdjust ? `\n                <tr><td>Berd hub adjustment</td><td>${escapeText(wheel.inputs.berdAdjust.toFixed(1))} mm (already in the Berd lengths below)</td></tr>` : ''; // EXTRALITE-BERD
     const estimateRowHtml = wheel.inputs.hubEstimate ? `\n                <tr><td>Hub geometry</td><td style="color:#9F6000"><strong>${escapeText(wheel.inputs.hubEstimate)}</strong></td></tr>` : ''; // EXTRALITE-ESTIMATE
-    const freehubRowHtml = wheel.inputs.freehubBody ? `\n                <tr><td>Freehub body</td><td>${escapeText(wheel.inputs.freehubBody)}</td></tr>` : '';
+    const freehubRowHtml = (wheel.inputs.hopeFreehub || wheel.inputs.freehubBody) ? `\n                <tr><td>Freehub body</td><td>${escapeText(wheel.inputs.hopeFreehub || wheel.inputs.freehubBody)}</td></tr>` : '';
+    const hopeRowHtml = (wheel.inputs.hopeLines || []).map(t => `\n                <tr><td>Hope order</td><td><strong>${escapeText(t)}</strong></td></tr>`).join(''); // HOPE-ORDER-LINES: email only
     const nipplesRowHtml = wheel.inputs.nipplesRow ? `\n                <tr><td>Nipples</td><td>${escapeText(wheel.inputs.nipplesRow)}</td></tr>` : ''; // NIPPLES-ROW
     const ruleRowHtml = wheel.inputs.ruleName ? `\n                <tr><td>Rule</td><td>${escapeText(wheel.inputs.ruleName)}</td></tr>` : '';
         
@@ -1343,7 +1344,7 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
             <h4>Key Inputs</h4>
             <table class="data-table">
                 <tr><td>Rim</td><td>${rimHtml}</td></tr>
-                <tr><td>Hub</td><td>${wheel.inputs.hub}${wheel.inputs.hubVariant ? ` (${escapeText(wheel.inputs.hubVariant)})` : ''}</td></tr>${berdInsertRowHtml}${estimateRowHtml}${berdAdjustRowHtml}${kitRowHtml}${freehubRowHtml}
+                <tr><td>Hub</td><td>${wheel.inputs.hub}${wheel.inputs.hubVariant ? ` (${escapeText(wheel.inputs.hubVariant)})` : ''}</td></tr>${berdInsertRowHtml}${estimateRowHtml}${berdAdjustRowHtml}${kitRowHtml}${freehubRowHtml}${hopeRowHtml}
                 <tr><td>Spokes</td><td>${wheel.inputs.spokes}</td></tr>${nipplesRowHtml}
                 <tr><td>ERD Breakdown</td><td>${erdBreakdownHtml}</td></tr>
                 <tr><td>Target Tension</td><td>${wheel.inputs.targetTension} kgf</td></tr>${ruleRowHtml}
