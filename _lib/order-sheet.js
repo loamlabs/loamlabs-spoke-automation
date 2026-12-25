@@ -16,7 +16,7 @@ import { standardLengthsOf } from './standard-report.js';
 import { lengthsFor, imageSpecsFor, highSideOf, lowSideOf } from './system-report.js';
 import { calculateSystemSpokeLengths } from './system-lengths.js';
 import { suppliedSummary, PARTS_MUST_ARRIVE } from './own-parts.js';
-import { extraBuildNotice, roadBodyNotices } from './order-lines.js';
+import { extraBuildNotice, roadBodyNotices, hopeSheetChecks } from './order-lines.js';
 import { buildI9OrderList, i9PartsWheels } from './i9-order-list.js';
 import { geometry } from './studio-geometry.js';
 import { numberSpokes, numberingFor } from './spoke-numbering.js';
@@ -141,6 +141,7 @@ export function buildOrderSheet(o) {
   const check = extraBuildNotice(orderData, buildLine);
   if (check) sheet.orderChecks.push(check);
   sheet.orderChecks.push(...roadBodyNotices(orderData)); // ROAD-FREEHUB-FLAG: internal sheet
+  sheet.orderChecks.push(...hopeSheetChecks(recipe)); // HOPE-ORDER-LINES: internal sheet, the same text as the builder email
 
   if (sys) {
     const pre = o && o.systemReport && Array.isArray(o.systemReport.wheels) && o.systemReport.lengths ? o.systemReport : null;
