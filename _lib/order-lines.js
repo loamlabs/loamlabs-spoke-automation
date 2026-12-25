@@ -79,6 +79,26 @@ function hopeHgOrder(buildRecipe, steel) {
   return { freehub: steel ? STEEL_BODY : 'Shimano HG', code };
 }
 
+// HOPE-RS4: an RS4 road rear is ordered with its body in the hub code (RHRS4 + holes + colour + 0 for 130mm or 5 for 135mm + body). Read on Hope's order site, Dec 2026: XDR = SRAM XDR,
+// SA = Shimano HG alloy. A ZC code is listed with NO body name, so a Campagnolo build gets no code. The store's freehub variant may still carry a Pro 5 product name: that is said too.
+const RS4_HOLES = { 130: ['20', '24', '28', '32', '36'], 135: ['28', '32', '36'] };
+const RS4_BODIES = { 'XD-R': { end: 'XDR', freehub: 'SRAM XD-R, Hope RS4 body (code ends XDR)' }, 'HG-R': { end: 'SA', freehub: 'Shimano HG alloy road, Hope RS4 body (code ends SA)' } };
+
+function hopeRs4Order(buildRecipe) {
+  const hub = hopeHub(buildRecipe, 'rear');
+  if (!hub || !/\brs4\b/i.test(hub.title)) return null;
+  const c = buildRecipe.components.rearComponentFreehub;
+  const title = String((c && c.variantTitle) || '').trim();
+  if (!title) return null;
+  const known = RS4_BODIES[title.toUpperCase()];
+  const body = known || { end: null, freehub: /^camp/i.test(title) ? 'Campagnolo 11/12s, Hope RS4 body (confirm the code with Hope)' : `${title}, Hope RS4 body (confirm the code with Hope)` };
+  const width = (/^10x(130|135)mm/i.exec(hub.spacing) || [])[1];
+  const code = body.end && width && RS4_HOLES[width].includes(hub.holes) && hub.color ? `RHRS4${hub.holes}${hub.color}${width === '130' ? 0 : 5}${body.end}` : null;
+  return { freehub: body.freehub, code, pro5Name: /pro ?5\b/i.test(String((c && c.title) || '')) };
+}
+
+const rs4Lines = (rs4) => [codeLine(rs4.code), ...(rs4.pro5Name ? ['Do not order the Pro 5 freehub body named on the order line: it does not fit an RS4 hub'] : [])];
+
 const codeLine = (code) => code ? `Hope hub part code: ${code} (rebuilt, check against Hope's order page)` : "Hope hub part code: check on Hope's order page";
 
 /** The extra Hope order lines of one wheel; [] for every wheel that needs none. `steel` = this build has the free steel HG body add-on. */
@@ -86,6 +106,8 @@ export function hopeOrderLines(buildRecipe, pos, steel = false) {
   if (pos === 'rear') {
     const dh = hopeDhOrder(buildRecipe);
     if (dh) return [codeLine(dh.code)];
+    const rs4 = hopeRs4Order(buildRecipe);
+    if (rs4) return rs4Lines(rs4);
     const hg = hopeHgOrder(buildRecipe, steel);
     return hg ? [codeLine(hg.code)] : [];
   }
@@ -125,8 +147,8 @@ export function hopeSteelInfo(orderData) {
   try {
     const { builds, orphan } = steelBuilds(orderData);
     const extra = builds.slice(1).flatMap((b, i) => {
-      const hg = hopeHgOrder(b.recipe, b.steel);
-      return hg ? [`Wheel build ${i + 2}, rear hub: Freehub body: ${hg.freehub}`, `Wheel build ${i + 2}, rear hub: ${codeLine(hg.code)}`] : [];
+      const rs4 = hopeRs4Order(b.recipe), hg = rs4 || hopeHgOrder(b.recipe, b.steel);
+      return hg ? [`Wheel build ${i + 2}, rear hub: Freehub body: ${hg.freehub}`, ...(rs4 ? rs4Lines(rs4) : [codeLine(hg.code)]).map((t) => `Wheel build ${i + 2}, rear hub: ${t}`)] : [];
     });
     return { steel: !!(builds[0] && builds[0].steel), extra, orphan: orphan ? [STEEL_ORPHAN] : [] };
   } catch (error) {
@@ -150,7 +172,7 @@ export function buildSteelOnlyEmail({ orderData }) {
 /** The same lines for the order sheet (order-level checks), each naming its wheel. */
 export function hopeSheetChecks(buildRecipe, orderData) {
   const info = hopeSteelInfo(orderData);
-  const rear = hopeDhOrder(buildRecipe) || hopeHgOrder(buildRecipe, info.steel);
+  const rear = hopeDhOrder(buildRecipe) || hopeRs4Order(buildRecipe) || hopeHgOrder(buildRecipe, info.steel);
   const body = rear ? [`Rear hub: Freehub body: ${rear.freehub}`] : [];
   return [...hopeOrderLines(buildRecipe, 'front').map((t) => `Front hub: ${t}`), ...body, ...hopeOrderLines(buildRecipe, 'rear', info.steel).map((t) => `Rear hub: ${t}`), ...info.extra, ...info.orphan];
 }
@@ -166,7 +188,7 @@ export function attachOrderLines(report, buildRecipe, lineProperties, orderData)
     if (pos === 'rear' && freehub) w.inputs.freehubBody = freehub;
     if (rule) w.inputs.ruleName = rule;
     // HOPE-ORDER-LINES: separate keys, read by the builder email only, so the order note stays as it was
-    const body = pos === 'rear' ? hopeDhOrder(buildRecipe) || hopeHgOrder(buildRecipe, steel) : null, hope = hopeOrderLines(buildRecipe, pos, steel);
+    const body = pos === 'rear' ? hopeDhOrder(buildRecipe) || hopeRs4Order(buildRecipe) || hopeHgOrder(buildRecipe, steel) : null, hope = hopeOrderLines(buildRecipe, pos, steel);
     if (body) w.inputs.hopeFreehub = body.freehub;
     if (hope.length) w.inputs.hopeLines = hope;
   }
