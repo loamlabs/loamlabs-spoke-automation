@@ -117,15 +117,22 @@ export function hopeOrderLines(buildRecipe, pos, steel = false) {
   return /\b15x1[01]0/i.test(spacing) ? ['Order the Hook Flange front hub PLUS the 15mm spacer kit HUB489'] : [];
 }
 
-// HOPE-STEEL-ADDON: the free "Hope Pro 5 Steel HG Freehub Body" line of the accessories page; it belongs to the build named by its _parent_build_id (<build id>-ACC).
+// HOPE-STEEL-ADDON: the free "Hope Pro 5 Steel HG Freehub Body" line. Two shapes: the Step 3 hub add-on (_BuildID, Wheel, _AttachedTo "Hub Add-on") and the older accessories-page line (_parent_build_id = <build id>-ACC).
 export function isSteelBodyLine(li) {
   return propValue(li, '_product_handle') === 'hope-pro5-steel-hg-freehub-body' || /steel\s+HG\s+freehub/i.test(String((li && (li.title || li.name)) || ''));
 }
 
 /** Every wheel build line of the order, in order: { recipe, steel, takesSteel }. Plus the steel lines that no Hope HG rear of the same build takes. */
+function steelOwner(li) {
+  const parent = propValue(li, '_parent_build_id');
+  if (parent) return String(parent);
+  const onRearHub = /hub add-?on$/i.test(String(propValue(li, '_AttachedTo') || '').trim()) && !/^front$/i.test(String(propValue(li, 'Wheel') || '').trim());
+  return onRearHub && propValue(li, '_BuildID') ? `${propValue(li, '_BuildID')}-ACC` : '';
+}
+
 function steelBuilds(orderData) {
   const items = (Array.isArray(orderData && orderData.line_items) ? orderData.line_items : []).filter((li) => li && typeof li === 'object');
-  const steelIds = items.filter(isSteelBodyLine).map((li) => String(propValue(li, '_parent_build_id') || ''));
+  const steelIds = items.filter(isSteelBodyLine).map(steelOwner);
   const builds = [];
   for (const li of items) {
     if (propValue(li, '_is_custom_wheel_build') !== 'true') continue;
@@ -190,6 +197,7 @@ export function attachOrderLines(report, buildRecipe, lineProperties, orderData)
     // HOPE-ORDER-LINES: separate keys, read by the builder email only, so the order note stays as it was
     const body = pos === 'rear' ? hopeDhOrder(buildRecipe) || hopeRs4Order(buildRecipe) || hopeHgOrder(buildRecipe, steel) : null, hope = hopeOrderLines(buildRecipe, pos, steel);
     if (body) w.inputs.hopeFreehub = body.freehub;
+    if (steel && body && body.freehub === STEEL_BODY) w.inputs.freehubBody = 'Shimano HG steel'; // the order note too (the customer chose it): plain words, no part code
     if (hope.length) w.inputs.hopeLines = hope;
   }
   return report;
