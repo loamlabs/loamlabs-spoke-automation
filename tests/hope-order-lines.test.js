@@ -28,7 +28,7 @@ test('DH + HG is the steel body with the rebuilt code; DH + XD stays XD; DH 150 
 });
 
 test('no change: non-DH Pro 5, another maker, a missing option, an empty recipe; no code for holes Hope does not sell', () => {
-  for (const r of [rear('12x148mm (Boost)', 'HG'), rear('12x148mm (DH)', 'HG', { vendor: 'Test Brand' }), rear('12x148mm (DH)', 'MS'), rear('', 'HG'), rear('12x148mm (DH)', ''),
+  for (const r of [rear('12x148mm (Boost)', 'XD'), rear('12x148mm (DH)', 'HG', { vendor: 'Test Brand' }), rear('12x148mm (DH)', 'MS'), rear('', 'HG'), rear('12x148mm (DH)', ''),
     { components: { rearHub: { vendor: 'Hope' } } }, {}, null]) {
     assert.equal(hopeDhOrder(r), null); assert.deepEqual(hopeOrderLines(r, 'rear'), []); assert.deepEqual(hopeOrderLines(r, 'front'), []);
   }

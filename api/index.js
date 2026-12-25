@@ -14,7 +14,7 @@ import { findSystemBuildRecipe, findWheelBuildLineItem } from '../_lib/system-bu
 import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: hub-choice orders name the rim color in the report
 import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLengthWarnings, berdLengthNotices, isBerdSpokes } from '../_lib/berd-hub-check.js'; // BERD-NO-RADIAL, BERD-HUB-FLAG
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
-import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
+import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, hopeSteelInfo, buildSteelOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { addonLines, addAddonSection } from '../_lib/addon-lines.js';
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
@@ -412,12 +412,13 @@ function spareSpokesOnlyWork(orderData) {
     try {
         const spares = spareSpokesMode() !== 'off' && (orderData.line_items || []).some((li) => looksLikeSpares(li));
         const road = roadBodyNotices(orderData); // ROAD-FREEHUB-FLAG: a hub bought alone with a road body also gets one short internal email
-        if (!spares && !road.length) return null;
-        const prefix = spares ? 'spares-only:' : 'road-body:';
+        const steel = hopeSteelInfo(orderData).orphan; // HOPE-STEEL-ADDON: a steel body whose wheel build left the order
+        if (!spares && !road.length && !steel.length) return null;
+        const prefix = spares ? 'spares-only:' : road.length ? 'road-body:' : 'steel-body:';
         const key = orderData.admin_graphql_api_id || (orderData.id != null ? prefix + String(orderData.id) : null);
         if (!claimSystemOrder(key ? prefix + key : key)) return null;
         return async () => {
-            const what = spares ? 'SYSTEM-SPARES: spares-only' : 'ROAD-FREEHUB-FLAG: road body';
+            const what = spares ? 'SYSTEM-SPARES: spares-only' : road.length ? 'ROAD-FREEHUB-FLAG: road body' : 'HOPE-STEEL-ADDON: steel body';
             try {
                 let report;
                 if (spares) {
@@ -426,7 +427,8 @@ function spareSpokesOnlyWork(orderData) {
                         report.html = report.html.replace('<h2>', () => `<p style="color:#D8000C;background-color:#FFD2D2;padding:10px;border-radius:3px"><strong>Check this order by hand:</strong> ${road.map(escapeText).join(' ')}</p><h2>`);
                         report.subject = `ACTION REQUIRED: ${report.subject}`;
                     }
-                } else report = buildRoadBodyOnlyEmail({ orderData, road });
+                } else report = road.length ? buildRoadBodyOnlyEmail({ orderData, road }) : buildSteelOnlyEmail({ orderData });
+                if (steel.length && (spares || road.length)) report.html = addAttentionNotice(report.html, steel);
                 const sent = await sendSystemEmail({ report }); console.log(`✅ ${what} email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`);
             }
             catch (error) { console.error(`🚨 ${what} email for order #${orderData.order_number} failed:`, error); }
@@ -474,6 +476,7 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
                 // SYSTEM-SPARES: a spares line that could not be read or taken (no length, unknown build, product id not set) is a red line too, and puts ACTION REQUIRED in the subject
                 const notices = [...roadBodyNotices(orderData), notice, ...(report.spares && Array.isArray(report.spares.problems) ? report.spares.problems : [])].filter(Boolean);
                 if (notices.length) { report.html = addAttentionNotice(report.html, notices); report.subject = `ACTION REQUIRED: ${report.subject}`; }
+                report.html = addAttentionNotice(report.html, hopeSteelInfo(orderData).orphan); // HOPE-STEEL-ADDON: red line, subject unchanged
             }
             report.imageErrors.forEach(e => console.error('I9-SYSTEM image:', e));
 
@@ -577,7 +580,7 @@ async function handleOrderCreate(orderData) {
             
             if (componentData) {
                 let buildReport = runCalculationEngine(buildRecipe, componentData, rimColorPolicy(buildRecipe, wheelBuildLineItem.properties));
-                attachOrderLines(buildReport, buildRecipe, wheelBuildLineItem.properties); // EMAIL-LINES: display lines only; lengths and stock are decided above
+                attachOrderLines(buildReport, buildRecipe, wheelBuildLineItem.properties, orderData); // EMAIL-LINES: display lines only; lengths and stock are decided above
                 { try { await attachKitLines(buildReport, orderData, lookupKitVariants); } catch (error) { console.error('HUB-KIT-NOTE: kit lines skipped:', error); } const hw = hubWarnings(buildReport, orderData, buildRecipe); if (hw.length) buildReport.hubWarnings = hw; } // HUB-KIT-NOTE: warnings for the builder email only (not in the note, not an error)
                 { // ORDER-CHECK-FLAGS: a second build line or a quantity above 1 is not calculated; say so (note WARNINGS, email top, subject). Nothing else changes.
                     const notice = extraBuildNotice(orderData, wheelBuildLineItem);
@@ -1422,6 +1425,7 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
         </html>
     `;
     emailHtml = addAddonSection(emailHtml, addonLines(orderData)); // ADDON-LINES: applied first, so every box below ends up above it
+    { const steel = hopeSteelInfo(orderData); emailHtml = addAttentionNotice(emailHtml, [...steel.extra.map((t) => `${t}.`), ...steel.orphan]); } // HOPE-STEEL-ADDON: the Hope lines of builds that are not in this report, and the orphan line; subject unchanged
     if (options && options.noteFailure) emailHtml = addNoteFailureNotice(emailHtml, options.noteFailure);
     emailHtml = addCutToOrderSection(emailHtml, report.cutToOrder); // LONG-SPOKE-FEE: "Cut to order" (under "Order these spokes")
     emailHtml = addStockAlertSection(emailHtml, report.stockAlerts); // SPOKE-STOCK-ALERTS: "Order these spokes" (under the red check box, above the report)

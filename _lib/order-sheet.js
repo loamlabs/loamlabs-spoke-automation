@@ -142,7 +142,7 @@ export function buildOrderSheet(o) {
   const check = extraBuildNotice(orderData, buildLine);
   if (check) sheet.orderChecks.push(check);
   sheet.orderChecks.push(...roadBodyNotices(orderData)); // ROAD-FREEHUB-FLAG: internal sheet
-  sheet.orderChecks.push(...hopeSheetChecks(recipe)); // HOPE-ORDER-LINES: internal sheet, the same text as the builder email
+  sheet.orderChecks.push(...hopeSheetChecks(recipe, orderData)); // HOPE-ORDER-LINES: internal sheet, the same text as the builder email
   sheet.orderChecks.push(...addonLines(orderData).map((t) => `Add-on: ${t}`)); // ADDON-LINES: internal sheet, the same text as the builder email
 
   if (sys) {

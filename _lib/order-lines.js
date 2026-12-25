@@ -53,17 +53,41 @@ export function hopeDhOrder(buildRecipe) {
   const body = String((c && c.variantTitle) || '').trim().toUpperCase();
   const end = body === 'HG' ? 'ST' : body === 'XD' ? 'XD' : null;
   if (!end) return null;
-  const freehub = end === 'ST' ? 'Shimano HG STEEL body (Hope code ends ST), not the aluminium HG body' : 'XD (code ends XD)';
+  const freehub = end === 'ST' ? STEEL_BODY : 'XD (code ends XD)';
   const width = (/^12x(148|150|157)mm/i.exec(hub.spacing) || [])[1];
   const code = width && /^(32|36)$/.test(hub.holes) && hub.color ? `RHP5DH${hub.holes}${hub.color}${width}${end}` : null;
   return { freehub, code };
 }
 
-/** The extra Hope order lines of one wheel; [] for every wheel that needs none. */
-export function hopeOrderLines(buildRecipe, pos) {
+// HOPE-STEEL-ADDON: a non-DH Pro 5 rear with the HG body. Without the free steel add-on Hope gets the aluminium code (ends SA), with it the steel code (ends ST).
+// A code is printed only for a combination Hope lists (read Dec 2026, all seven colours for each): the holes by shell and width below. Anything else (Hook Flange included) says to look it up.
+const HOPE_CODE_HOLES = { RHP5: { 148: ['24', '28', '32', '36'], 150: ['32', '36'], '157SB': ['28', '32'] }, RHP5CL: { 148: ['24', '28', '32', '36'] }, RHP5CLHF: { 148: ['28'] } }; // Hook Flange (RHP5CLHF): aluminium only, Hope lists no steel one
+const STEEL_BODY = 'Shimano HG STEEL body (Hope code ends ST), not the aluminium HG body';
+
+function hopeHgOrder(buildRecipe, steel) {
+  const hub = hopeHub(buildRecipe, 'rear');
+  if (!hub || !/pro ?5\b/i.test(hub.title)) return null;
+  const spacing = hub.spacing || (/\b\d+x\d+mm\b/i.exec(hub.title) || [''])[0];
+  if (!spacing || /\(DH\)/i.test(spacing)) return null;
+  const c = buildRecipe.components.rearComponentFreehub;
+  if (String((c && c.variantTitle) || '').trim().toUpperCase() !== 'HG') return null;
+  const shell = /hook(ed)? flange/i.test(hub.title) ? (steel ? null : 'RHP5CLHF') : /cent(er|re) ?lock/i.test(hub.title) ? 'RHP5CL' : /6[- ]?bolt/i.test(hub.title) ? 'RHP5' : null;
+  const m = /^12x(148|150|157)mm/i.exec(spacing);
+  const width = !m ? null : m[1] !== '157' ? m[1] : /superboost/i.test(spacing) ? '157SB' : null;
+  const holes = shell && width ? HOPE_CODE_HOLES[shell][width] : null;
+  const code = holes && holes.includes(hub.holes) && hub.color ? `${shell}${hub.holes}${hub.color}${width}${steel ? 'ST' : 'SA'}` : null;
+  return { freehub: steel ? STEEL_BODY : 'Shimano HG', code };
+}
+
+const codeLine = (code) => code ? `Hope hub part code: ${code} (rebuilt, check against Hope's order page)` : "Hope hub part code: check on Hope's order page";
+
+/** The extra Hope order lines of one wheel; [] for every wheel that needs none. `steel` = this build has the free steel HG body add-on. */
+export function hopeOrderLines(buildRecipe, pos, steel = false) {
   if (pos === 'rear') {
     const dh = hopeDhOrder(buildRecipe);
-    return dh && dh.code ? [`Hope hub part code: ${dh.code} (rebuilt, check against Hope's order page)`] : [];
+    if (dh) return [codeLine(dh.code)];
+    const hg = hopeHgOrder(buildRecipe, steel);
+    return hg ? [codeLine(hg.code)] : [];
   }
   const hub = hopeHub(buildRecipe, 'front');
   if (!hub || !/hook(ed)? flange/i.test(hub.title)) return [];
@@ -71,25 +95,79 @@ export function hopeOrderLines(buildRecipe, pos) {
   return /\b15x1[01]0/i.test(spacing) ? ['Order the Hook Flange front hub PLUS the 15mm spacer kit HUB489'] : [];
 }
 
+// HOPE-STEEL-ADDON: the free "Hope Pro 5 Steel HG Freehub Body" line of the accessories page; it belongs to the build named by its _parent_build_id (<build id>-ACC).
+export function isSteelBodyLine(li) {
+  return propValue(li, '_product_handle') === 'hope-pro5-steel-hg-freehub-body' || /steel\s+HG\s+freehub/i.test(String((li && (li.title || li.name)) || ''));
+}
+
+/** Every wheel build line of the order, in order: { recipe, steel, takesSteel }. Plus the steel lines that no Hope HG rear of the same build takes. */
+function steelBuilds(orderData) {
+  const items = (Array.isArray(orderData && orderData.line_items) ? orderData.line_items : []).filter((li) => li && typeof li === 'object');
+  const steelIds = items.filter(isSteelBodyLine).map((li) => String(propValue(li, '_parent_build_id') || ''));
+  const builds = [];
+  for (const li of items) {
+    if (propValue(li, '_is_custom_wheel_build') !== 'true') continue;
+    let recipe = null;
+    try { recipe = JSON.parse(propValue(li, '_build')); } catch { recipe = null; }
+    if (!recipe || typeof recipe !== 'object') continue;
+    const id = `${propValue(li, '_BuildID') || recipe.buildId}-ACC`;
+    const takesSteel = !!(hopeHgOrder(recipe, true) || (hopeDhOrder(recipe) || {}).freehub === STEEL_BODY);
+    builds.push({ recipe, id, steel: steelIds.includes(id), takesSteel });
+  }
+  const orphan = steelIds.some((id) => !builds.some((b) => b.id === id && b.takesSteel));
+  return { builds, orphan };
+}
+
+export const STEEL_ORPHAN = 'Steel body chosen but no matching Hope rear hub in this order: ask the customer.';
+
+/** For the builder email and the order sheet: whether the reported (first) build has the add-on, the Hope lines of the OTHER builds, and the orphan notice. Never throws. */
+export function hopeSteelInfo(orderData) {
+  try {
+    const { builds, orphan } = steelBuilds(orderData);
+    const extra = builds.slice(1).flatMap((b, i) => {
+      const hg = hopeHgOrder(b.recipe, b.steel);
+      return hg ? [`Wheel build ${i + 2}, rear hub: Freehub body: ${hg.freehub}`, `Wheel build ${i + 2}, rear hub: ${codeLine(hg.code)}`] : [];
+    });
+    return { steel: !!(builds[0] && builds[0].steel), extra, orphan: orphan ? [STEEL_ORPHAN] : [] };
+  } catch (error) {
+    console.error('HOPE-STEEL-ADDON: could not read the order lines:', error);
+    return { steel: false, extra: [], orphan: [] };
+  }
+}
+
+// An order with a steel body line but no wheel build at all (the build was removed from the cart): no report is made, so one short internal email says it.
+export function buildSteelOnlyEmail({ orderData }) {
+  const o = orderData || {};
+  const n = o.order_number != null ? o.order_number : (o.name || 'n/a');
+  const adminUrl = o.id && process.env.SHOPIFY_STORE_DOMAIN ? `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/orders/${o.id}` : null;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div class="container" style="font-family:Arial,sans-serif;max-width:640px">
+    <h2>Steel freehub body without a wheel build, order #${escapeText(n)}</h2>
+    <p style="color:#D8000C;background-color:#FFD2D2;padding:10px;border-radius:3px"><strong>${escapeText(STEEL_ORPHAN)}</strong></p>
+    <p>This order has no wheel build, so there is no spoke report. Nothing was written to the order.${adminUrl ? ` <a href="${escapeText(adminUrl)}">Open the order</a>` : ''}</p></div></body></html>`;
+  return { subject: `ACTION REQUIRED: order #${n}: steel freehub body with no wheel build`.replace(/[\r\n]+/g, ' '), html, images: [] };
+}
+
 /** The same lines for the order sheet (order-level checks), each naming its wheel. */
-export function hopeSheetChecks(buildRecipe) {
-  const dh = hopeDhOrder(buildRecipe);
-  const body = dh ? [`Rear hub: Freehub body: ${dh.freehub}`] : [];
-  return [...hopeOrderLines(buildRecipe, 'front').map((t) => `Front hub: ${t}`), ...body, ...hopeOrderLines(buildRecipe, 'rear').map((t) => `Rear hub: ${t}`)];
+export function hopeSheetChecks(buildRecipe, orderData) {
+  const info = hopeSteelInfo(orderData);
+  const rear = hopeDhOrder(buildRecipe) || hopeHgOrder(buildRecipe, info.steel);
+  const body = rear ? [`Rear hub: Freehub body: ${rear.freehub}`] : [];
+  return [...hopeOrderLines(buildRecipe, 'front').map((t) => `Front hub: ${t}`), ...body, ...hopeOrderLines(buildRecipe, 'rear', info.steel).map((t) => `Rear hub: ${t}`), ...info.extra, ...info.orphan];
 }
 
 /** Put the two values on the wheels' inputs (rear gets the freehub body, both get the rule). Wheels that did not calculate have no inputs and are skipped. */
-export function attachOrderLines(report, buildRecipe, lineProperties) {
+export function attachOrderLines(report, buildRecipe, lineProperties, orderData) {
   const freehub = freehubBodyName(buildRecipe), rule = ruleNameOf(lineProperties);
   if (!report) return report;
+  const { steel } = hopeSteelInfo(orderData); // HOPE-STEEL-ADDON
   for (const pos of ['front', 'rear']) {
     const w = report[pos];
     if (!w || !w.calculationSuccessful || !w.inputs) continue;
     if (pos === 'rear' && freehub) w.inputs.freehubBody = freehub;
     if (rule) w.inputs.ruleName = rule;
     // HOPE-ORDER-LINES: separate keys, read by the builder email only, so the order note stays as it was
-    const dh = pos === 'rear' ? hopeDhOrder(buildRecipe) : null, hope = hopeOrderLines(buildRecipe, pos);
-    if (dh) w.inputs.hopeFreehub = dh.freehub;
+    const body = pos === 'rear' ? hopeDhOrder(buildRecipe) || hopeHgOrder(buildRecipe, steel) : null, hope = hopeOrderLines(buildRecipe, pos, steel);
+    if (body) w.inputs.hopeFreehub = body.freehub;
     if (hope.length) w.inputs.hopeLines = hope;
   }
   return report;

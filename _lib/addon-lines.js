@@ -1,6 +1,6 @@
 // ADDON-LINES: the optional add-ons of a build (ceramic bearings, RingDrive and the like) are only ordinary order lines, so the builder email and the order sheet did not say them.
 // The theme marks each one "_AttachedTo: <part> Add-on" with its wheel. Read from the order lines (all builds of the order). INTERNAL ONLY, never the order note. Never throws.
-import { escapeText } from './order-lines.js';
+import { escapeText, isSteelBodyLine } from './order-lines.js';
 
 const prop = (li, name) => {
   const p = Array.isArray(li.properties) ? li.properties.find((x) => x && x.name === name) : null;
@@ -12,7 +12,7 @@ export function addonLines(orderData) {
   try {
     const counts = new Map();
     for (const li of Array.isArray(orderData && orderData.line_items) ? orderData.line_items : []) {
-      if (!li) continue;
+      if (!li || isSteelBodyLine(li)) continue; // HOPE-STEEL-ADDON: said by the Hope lines, never twice
       const part = /^(.*?)\s*Add-on$/i.exec(prop(li, '_AttachedTo'));
       if (!part) continue;
       const where = [prop(li, 'Wheel'), part[1].toLowerCase()].filter(Boolean).join(' ');
