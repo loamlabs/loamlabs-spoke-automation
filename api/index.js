@@ -15,6 +15,7 @@ import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: h
 import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLengthWarnings, berdLengthNotices, isBerdSpokes } from '../_lib/berd-hub-check.js'; // BERD-NO-RADIAL, BERD-HUB-FLAG
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
 import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
+import { addonLines, addAddonSection } from '../_lib/addon-lines.js';
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
@@ -466,6 +467,7 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
                 return;
             }
             report.warnings.forEach(w => console.warn('I9-SYSTEM note:', w));
+            report.html = addAddonSection(report.html, addonLines(orderData)); // ADDON-LINES: first, so the red boxes added later stay above it
             { // ORDER-CHECK-FLAGS (System path): a second build line or a quantity above 1 is not reported; say so in the note, at the top of the email and in the subject
                 const notice = extraBuildNotice(orderData, findWheelBuildLineItem(orderData));
                 // NOT in the order note: the customer reads the note (packing slip), so every warning lives in the internal email and the subject only
@@ -1419,6 +1421,7 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
         </body>
         </html>
     `;
+    emailHtml = addAddonSection(emailHtml, addonLines(orderData)); // ADDON-LINES: applied first, so every box below ends up above it
     if (options && options.noteFailure) emailHtml = addNoteFailureNotice(emailHtml, options.noteFailure);
     emailHtml = addCutToOrderSection(emailHtml, report.cutToOrder); // LONG-SPOKE-FEE: "Cut to order" (under "Order these spokes")
     emailHtml = addStockAlertSection(emailHtml, report.stockAlerts); // SPOKE-STOCK-ALERTS: "Order these spokes" (under the red check box, above the report)
