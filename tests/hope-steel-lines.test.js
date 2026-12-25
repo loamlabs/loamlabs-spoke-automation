@@ -54,7 +54,7 @@ test('webhook with the add-on: STEEL body and ST code once, not repeated as an a
   assert.ok(h.includes(`<tr><td>Freehub body</td><td>${STEEL}</td></tr>`)); assert.ok(h.includes('RHP532N148ST'));
   assert.equal(h.includes('Steel HG Freehub Body (Free Upgrade)'), false); assert.equal(h.includes(STEEL_ORPHAN), false);
   assert.ok(p.includes('<tr><td>Freehub body</td><td>Shimano HG</td></tr>')); assert.ok(p.includes('RHP532N148SA')); assert.equal(/STEEL|148ST/.test(p), false);
-  assert.equal(r.note, plain.note); assert.equal(/STEEL|RHP5/.test(r.note), false);
+  assert.equal(r.note, plain.note.replace('Freehub body: Shimano HG\n', 'Freehub body: Shimano HG steel\n')); assert.notEqual(r.note, plain.note); assert.equal(/RHP5/.test(r.note), false);
   assert.equal(r.emails[0].subject, plain.emails[0].subject); assert.deepEqual(r.inventoryAdjustments, plain.inventoryAdjustments);
 });
 
@@ -90,4 +90,23 @@ test('the steel line is never listed with the other add-ons; its handle marker a
   assert.deepEqual(addonLines(order(hopeBuild(), steelLine('900001', [{ name: '_AttachedTo', value: 'Rear hub Add-on' }]))), []);
   const renamed = { ...steelLine('900001', [{ name: '_product_handle', value: 'hope-pro5-steel-hg-freehub-body' }]), title: 'Renamed' };
   assert.equal(hopeSteelInfo(order(hopeBuild(), renamed)).steel, true);
+});
+
+// STEEL-STEP3: the Step 3 hub add-on line carries no _parent_build_id, only the build id, the wheel and _AttachedTo "Hub Add-on".
+const step3Line = (buildId = '900001', wheel = 'Rear') => ({ id: 15102, title: 'Hope Pro 5 Steel HG Freehub Body (Free Upgrade)', variant_title: null, quantity: 1, price: '0.00',
+  properties: [{ name: '_BuildID', value: buildId }, { name: '_bundle_id', value: buildId }, { name: 'Wheel', value: wheel }, { name: '_AttachedTo', value: 'Hub Add-on' }] });
+
+test('Step 3 add-on line: steel body on the rear hub in email, sheet and note; no orphan, not listed as another add-on', async () => {
+  const o = order(hopeBuild(), step3Line()), r = await run(o), plain = await run(order(hopeBuild())), h = html(r);
+  assert.ok(h.includes(`<tr><td>Freehub body</td><td>${STEEL}</td></tr>`)); assert.ok(h.includes('RHP532N148ST'));
+  assert.equal(h.includes(STEEL_ORPHAN), false); assert.equal(h.includes('Add-ons to order'), false); assert.equal(h.includes('148SA'), false);
+  assert.ok(r.note.includes('Freehub body: Shimano HG steel\n'));
+  assert.equal(r.note, plain.note.replace('Freehub body: Shimano HG\n', 'Freehub body: Shimano HG steel\n'));
+  assert.equal(r.emails.length, plain.emails.length); assert.equal(r.emails[0].subject, plain.emails[0].subject); assert.deepEqual(r.inventoryAdjustments, plain.inventoryAdjustments);
+  assert.deepEqual(buildOrderSheet({ orderData: o, env: {} }).orderChecks, [`Rear hub: Freehub body: ${STEEL}`, `Rear hub: ${code('RHP532N148ST')}`]);
+  assert.deepEqual(addonLines(o), []);
+});
+
+test('Step 3 add-on line of another build, or on a front wheel, is still flagged', () => {
+  for (const line of [step3Line('555'), step3Line('900001', 'Front')]) assert.deepEqual(hopeSteelInfo(order(hopeBuild(), line)).orphan, [STEEL_ORPHAN]);
 });
