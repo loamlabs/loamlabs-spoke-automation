@@ -16,6 +16,7 @@ import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLeng
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
 import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, hopeSteelInfo, buildSteelOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { addonLines, addAddonSection } from '../_lib/addon-lines.js';
+import { benchGrantsWanted, benchPlusLines, benchPlusTaken, addBenchSection, benchNoteText } from '../_lib/bench-plus.js'; // BENCH-PLUS (off unless BENCH_PLUS_GRANTS=on)
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
@@ -429,6 +430,7 @@ function spareSpokesOnlyWork(orderData) {
                     }
                 } else report = road.length ? buildRoadBodyOnlyEmail({ orderData, road }) : buildSteelOnlyEmail({ orderData });
                 if (steel.length && (spares || road.length)) report.html = addAttentionNotice(report.html, steel);
+                report.html = addBenchSection(report.html, await benchPlusLines(orderData)); // BENCH-PLUS: this order's note line is written by benchPlusNoteStep
                 const sent = await sendSystemEmail({ report }); console.log(`✅ ${what} email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`);
             }
             catch (error) { console.error(`🚨 ${what} email for order #${orderData.order_number} failed:`, error); }
@@ -480,8 +482,11 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
             }
             report.imageErrors.forEach(e => console.error('I9-SYSTEM image:', e));
 
+            const bench = await benchPlusLines(orderData); // BENCH-PLUS: after the report work; never rejects
+            report.html = addBenchSection(report.html, bench);
+
             // same note preservation as the Standard path
-            let finalNote = report.note;
+            let finalNote = report.note + benchNoteText(bench);
             if (orderData.note) {
                 finalNote = orderData.note + "\n\n--------------------------------------------------\n\n" + finalNote;
             }
@@ -689,6 +694,10 @@ async function handleOrderCreate(orderData) {
                 let finalNote = formatNote(buildReport);
                 if (standardExtra && standardExtra.noteText) finalNote += standardExtra.noteText;
                 
+                const bench = await benchPlusLines(orderData); // BENCH-PLUS: after the lengths and stock; never rejects
+                buildReport.benchLines = bench;
+                finalNote += benchNoteText(bench);
+
                 // If the customer left a note, keep it and append our report below
                 if (orderData.note) {
                     finalNote = orderData.note + "\n\n--------------------------------------------------\n\n" + finalNote;
@@ -1426,6 +1435,7 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
     `;
     emailHtml = addAddonSection(emailHtml, addonLines(orderData)); // ADDON-LINES: applied first, so every box below ends up above it
     { const steel = hopeSteelInfo(orderData); emailHtml = addAttentionNotice(emailHtml, [...steel.extra.map((t) => `${t}.`), ...steel.orphan]); } // HOPE-STEEL-ADDON: the Hope lines of builds that are not in this report, and the orphan line; subject unchanged
+    emailHtml = addBenchSection(emailHtml, report.benchLines); // BENCH-PLUS
     if (options && options.noteFailure) emailHtml = addNoteFailureNotice(emailHtml, options.noteFailure);
     emailHtml = addCutToOrderSection(emailHtml, report.cutToOrder); // LONG-SPOKE-FEE: "Cut to order" (under "Order these spokes")
     emailHtml = addStockAlertSection(emailHtml, report.stockAlerts); // SPOKE-STOCK-ALERTS: "Order these spokes" (under the red check box, above the report)
@@ -1501,6 +1511,21 @@ async function runBundleStock(what, step) {
     }
 }
 
+// BENCH-PLUS: the last step of a new order. Grants what no spoke report path asked for (a Plus bought alone, or a build whose report did not get that far) and puts the line in the
+// order note. An order whose build or System path already wrote the line is left alone. Never throws.
+async function benchPlusNoteStep(orderData) {
+    try {
+        const reportPath = findSystemBuildRecipe(orderData) || orderHasWheelBuild(orderData);
+        if (reportPath && benchPlusTaken(orderData)) return;
+        const lines = await benchPlusLines(orderData);
+        if (!lines.length) return;
+        const live = await getOrderNote(orderData.admin_graphql_api_id);
+        const note = live === null ? (orderData.note || '') : live;
+        if (note.includes('Bench Plus:')) return; // a second delivery of the same order
+        await addNoteToOrder(orderData.admin_graphql_api_id, (note ? note + benchNoteText(lines) : lines.join('\n')), orderData.order_number);
+    } catch (error) { console.error('BENCH-PLUS: note step failed:', error && error.message); }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -1521,6 +1546,7 @@ export default async function handler(req, res) {
     const orderData = JSON.parse(rawBody.toString());
     const eventTopic = req.headers['x-shopify-topic'];
     let afterReply = null; // round 8: work for orders/create that runs after the answer
+    let benchStep = false; // BENCH-PLUS: true for a new order that asks for a grant
     let bundleWork = null; // BUNDLE-STOCK-LINK: runs after the answer (a throttled step may wait up to ~25 s; Shopify wants the answer within 5 s)
     const bundleOn = bundleLinkMode() !== 'off';
 
@@ -1529,6 +1555,7 @@ export default async function handler(req, res) {
             console.log(`Handling new order: #${orderData.order_number}`);
             if (bundleOn) bundleWork = () => runBundleStock('orders/create', (deps) => handleBundleOrderCreate(orderData, { ...deps, noteLines: !orderHasWheelBuild(orderData) })); // BUNDLE-STOCK-LINK (off by default)
             afterReply = await handleOrderCreate(orderData);
+            benchStep = benchGrantsWanted(orderData).length > 0;
             break;
         case 'orders/cancelled':
             console.log(`Handling cancelled order: #${orderData.order_number}`);
@@ -1542,20 +1569,27 @@ export default async function handler(req, res) {
             console.log(`Received unhandled event topic: ${eventTopic}`);
     }
     
+    const earlier = []; // BENCH-PLUS: the note step waits for the work that also writes the note
     if (afterReply) {
         if (canRunAfterReply()) {
             // Answer first (Shopify wants the answer within about 5 seconds), then do the note, the images and the emails. The work starts one event-loop turn
             // after the answer so that the answer is on its way before the CPU-heavy image rendering begins; waitUntil keeps the function alive until it ends.
             const kind = findSystemBuildRecipe(orderData) ? 'system' : 'standard';
-            waitUntil(new Promise((resolve) => setImmediate(resolve)).then(() => runAfterReply(orderData, afterReply, kind)));
+            const reportWork = new Promise((resolve) => setImmediate(resolve)).then(() => runAfterReply(orderData, afterReply, kind));
+            earlier.push(reportWork); waitUntil(reportWork);
             console.log(`Order #${orderData.order_number}: answering the webhook now; the report work continues in the background.`);
         } else {
             await runAfterReply(orderData, afterReply, findSystemBuildRecipe(orderData) ? 'system' : 'standard'); // no waitUntil here: work first, answer after (as before round 8)
         }
     }
     if (bundleWork) { // BUNDLE-STOCK-LINK: never throws (runBundleStock catches)
-        if (canRunAfterReply()) waitUntil(new Promise((resolve) => setImmediate(resolve)).then(bundleWork));
+        if (canRunAfterReply()) { const stockWork = new Promise((resolve) => setImmediate(resolve)).then(bundleWork); earlier.push(stockWork); waitUntil(stockWork); }
         else await bundleWork();
+    }
+    if (benchStep) { // BENCH-PLUS: after the spoke report and bundle work
+        const step = () => benchPlusNoteStep(orderData);
+        if (canRunAfterReply()) waitUntil(Promise.allSettled(earlier).then(step));
+        else await step();
     }
     return res.status(200).json({ message: 'Webhook processed.' });
 
