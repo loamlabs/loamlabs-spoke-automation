@@ -1,14 +1,27 @@
 // BENCH-PLUS: grant Bench Plus from a PAID order by calling the grant endpoint (BENCH_PLAN_URL). Off unless env BENCH_PLUS_GRANTS is exactly "on".
-//  - a line with SKU BENCH-PLUS-1Y -> source "purchase"; a custom wheel build -> source "build_order" (a free year). 12 months each.
+//  - a line with SKU BENCH-PLUS-1Y -> source "purchase"; a builder wheel build with a part the CUSTOMER supplies (Your Own hub / rim / spokes) -> source "build_order" (a free year; those lengths are worked out by hand). 12 months each.
+// Regular builder orders, ready-made wheelsets and System builds get no free year (Jerry, Dec 26).
 // Nothing here can break the order work: it never throws, each call has a short time limit, and a failure only becomes one visible line. Refunds and cancellations: nothing.
 // The email address and the secret are never logged.
-import { propValue } from './system-build.js';
+import { propValue, findSystemBuildRecipe } from './system-build.js';
 import { timeoutSignal } from './http-timeout.js';
 import { escapeText } from './order-lines.js';
 
 export const BENCH_PLUS_SKU = 'BENCH-PLUS-1Y';
 const TIMEOUT_MS = 4000;
 const done = new WeakMap(); // one delivery = one orderData object = at most one call per source
+
+const POS = ['front', 'rear'];
+const isOwn = (c) => !!c && typeof c === 'object' && (c.supplied === true || /your own/i.test(`${c.title || ''} ${c.vendor || ''}`));
+// One builder wheel line: does its recipe hold a customer-supplied part? Markers: component.supplied, a "Your Own ..." component (title or vendor), recipe.customerSupplied.<wheel> flags.
+function buildHasOwnPart(li) {
+  if (propValue(li, '_is_custom_wheel_build') !== 'true' || findSystemBuildRecipe({ line_items: [li] })) return false;
+  let recipe = null;
+  try { recipe = JSON.parse(propValue(li, '_build')); } catch { return false; }
+  if (!recipe || typeof recipe !== 'object') return false;
+  const flagged = POS.some((p) => Object.values((recipe.customerSupplied && recipe.customerSupplied[p]) || {}).includes(true));
+  return flagged || Object.values(recipe.components || {}).some(isOwn);
+}
 
 /** The grants an order asks for; [] when the switch is off or the order is not a paid, real order. The build year goes first, so a purchase in the same order stacks on it. */
 export function benchGrantsWanted(orderData) {
@@ -17,7 +30,7 @@ export function benchGrantsWanted(orderData) {
     if (process.env.BENCH_PLUS_GRANTS !== 'on' || o.financial_status !== 'paid' || o.test === true || o.cancelled_at) return [];
     const items = (Array.isArray(o.line_items) ? o.line_items : []).filter((li) => li && typeof li === 'object');
     const out = [];
-    if (items.some((li) => propValue(li, '_is_custom_wheel_build') === 'true')) out.push('build_order');
+    if (items.some(buildHasOwnPart)) out.push('build_order');
     if (items.some((li) => String(li.sku || '').trim().toUpperCase() === BENCH_PLUS_SKU)) out.push('purchase');
     return out;
   } catch (error) {
