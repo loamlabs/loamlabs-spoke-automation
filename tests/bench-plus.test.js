@@ -64,9 +64,19 @@ test('endpoint down or answering an error: the webhook answers 200, the report g
   const plain = await run(build(), OFF);
   for (const answer of ['down', 'error']) {
     const r = await run(build(), ON, answer);
-    assert.equal(r.status, 200); assert.ok(r.note.includes(FAILED)); assert.ok(r.html.includes(FAILED));
+    assert.equal(r.status, 200); assert.equal(/Bench Plus/.test(r.note), false); assert.equal(r.note, plain.note); assert.equal(r.html.split(FAILED).length - 1, 1);
     assert.equal(r.emails.length, plain.emails.length); assert.equal(r.emails[0].subject, plain.emails[0].subject); assert.deepEqual(r.inventoryAdjustments, plain.inventoryAdjustments);
-    assert.ok((await run(plusOnly(), ON, answer)).note.includes(FAILED));
+    const alone = await run(plusOnly(), ON, answer);
+    assert.equal(alone.notes.length, 0); assert.equal(alone.emails.length, 1); assert.equal(alone.emails[0].subject, 'ACTION REQUIRED: order #90301: Bench Plus not granted'); assert.ok(alone.html.includes(FAILED));
     assert.equal(r.logs.some(([, t]) => t.includes('test-bench-secret')), false);
   }
+});
+
+test('one grant works and one fails: the note has only the success line, the report email has both, no extra email', async () => {
+  let n = 0;
+  const mock = createMock(preconfiguredMock()), inner = mock.fetch;
+  mock.fetch = async (u, init) => (String(u) !== URL_ ? inner(u, init) : (n++ === 0 ? { ok: true, status: 200, json: async () => ({ ok: true, until: '2027-12-25T17:00:00Z' }) } : { ok: false, status: 500, json: async () => ({ ok: false }) }));
+  const r = await runWebhook(INDEX, 'orders/create', both(), { mock, env: ON }), h = r.emails.map((e) => e.html).join('');
+  assert.ok(r.note.includes(GRANTED)); assert.equal(r.note.includes('FAILED'), false);
+  assert.ok(h.includes(GRANTED)); assert.ok(h.includes(FAILED)); assert.equal(r.emails.length, 1);
 });

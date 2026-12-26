@@ -16,7 +16,7 @@ import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLeng
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
 import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, hopeSteelInfo, buildSteelOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { addonLines, addAddonSection } from '../_lib/addon-lines.js';
-import { benchGrantsWanted, benchPlusLines, benchPlusTaken, addBenchSection, benchNoteText } from '../_lib/bench-plus.js'; // BENCH-PLUS (off unless BENCH_PLUS_GRANTS=on)
+import { benchGrantsWanted, benchPlusLines, benchPlusEmailed, benchPlusWasEmailed, benchNoteLines, benchFailures, buildBenchFailureEmail, addBenchSection, benchNoteText } from '../_lib/bench-plus.js'; // BENCH-PLUS (off unless BENCH_PLUS_GRANTS=on)
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
@@ -431,7 +431,7 @@ function spareSpokesOnlyWork(orderData) {
                 } else report = road.length ? buildRoadBodyOnlyEmail({ orderData, road }) : buildSteelOnlyEmail({ orderData });
                 if (steel.length && (spares || road.length)) report.html = addAttentionNotice(report.html, steel);
                 report.html = addBenchSection(report.html, await benchPlusLines(orderData)); // BENCH-PLUS: this order's note line is written by benchPlusNoteStep
-                const sent = await sendSystemEmail({ report }); console.log(`✅ ${what} email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`);
+                const sent = await sendSystemEmail({ report }); benchPlusEmailed(orderData); console.log(`✅ ${what} email sent for order #${orderData.order_number}. Resend ID: ${sent.id}`);
             }
             catch (error) { console.error(`🚨 ${what} email for order #${orderData.order_number} failed:`, error); }
         };
@@ -501,6 +501,7 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
             try {
                 const sent = await sendSystemEmail({ report, orderData });
                 state.internalSent = true;
+                benchPlusEmailed(orderData);
                 console.log(`✅ I9-SYSTEM: report email sent (${sent.inline ? 'inline images' : 'text only'}). Resend ID: ${sent.id}`);
             } catch (error) {
                 console.error(`🚨 I9-SYSTEM: failed to send the report email for order #${orderData.order_number}; trying the plain internal email:`, error);
@@ -706,7 +707,7 @@ async function handleOrderCreate(orderData) {
                 const noteResult = await addNoteToOrder(orderData.admin_graphql_api_id, finalNote, orderData.order_number);
                 // -------------------------------
                 const emailed = await sendEmailReport(buildReport, orderData, buildRecipe, standardExtra, { noteFailure: noteResult.ok ? null : noteResult.reason });
-                if (emailed) state.internalSent = true;
+                if (emailed) { state.internalSent = true; benchPlusEmailed(orderData); }
                 else await sendPlainFailureEmail(orderData, new Error('the spoke calculation email could not be sent'), 'standard', state);
 
                 // STANDARD-STUDIO: the customer version (colors and images only), under the same flag as System (SYSTEM_CUSTOMER_EMAIL === 'on'), same
@@ -1511,18 +1512,22 @@ async function runBundleStock(what, step) {
     }
 }
 
-// BENCH-PLUS: the last step of a new order. Grants what no spoke report path asked for (a Plus bought alone, or a build whose report did not get that far) and puts the line in the
-// order note. An order whose build or System path already wrote the line is left alone. Never throws.
+// BENCH-PLUS: the last step of a new order. Grants what no spoke report path asked for (a Plus bought alone, or a build whose report did not get that far), puts the success line in the
+// order note and, for a failure that no other email carried, sends one short internal email. A failure never goes in the order note (the customer reads it). Never throws.
 async function benchPlusNoteStep(orderData) {
     try {
-        const reportPath = findSystemBuildRecipe(orderData) || orderHasWheelBuild(orderData);
-        if (reportPath && benchPlusTaken(orderData)) return;
-        const lines = await benchPlusLines(orderData);
-        if (!lines.length) return;
+        const lines = await benchPlusLines(orderData); // memoized: no second call to the endpoint
+        const failures = benchFailures(lines);
+        if (failures.length && !benchPlusWasEmailed(orderData)) {
+            try { await sendSystemEmail({ report: buildBenchFailureEmail(orderData, failures) }); }
+            catch (error) { console.error(`BENCH-PLUS: order #${orderData.order_number}: the failure email could not be sent:`, error && error.message); }
+        }
+        const success = benchNoteLines(lines);
+        if (!success.length) return;
         const live = await getOrderNote(orderData.admin_graphql_api_id);
         const note = live === null ? (orderData.note || '') : live;
-        if (note.includes('Bench Plus:')) return; // a second delivery of the same order
-        await addNoteToOrder(orderData.admin_graphql_api_id, (note ? note + benchNoteText(lines) : lines.join('\n')), orderData.order_number);
+        if (note.includes('Bench Plus:')) return; // the report path wrote it, or a second delivery of the same order
+        await addNoteToOrder(orderData.admin_graphql_api_id, (note ? note + benchNoteText(success) : success.join('\n')), orderData.order_number);
     } catch (error) { console.error('BENCH-PLUS: note step failed:', error && error.message); }
 }
 

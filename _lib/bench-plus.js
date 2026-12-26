@@ -71,13 +71,26 @@ export function benchPlusLines(orderData) {
   return done.get(orderData);
 }
 
-/** True once a note or email path has asked for this delivery's lines (the handler's last step then has nothing to do). */
-export const benchPlusTaken = (orderData) => done.has(orderData);
-
 export function addBenchSection(html, lines) {
   if (!lines || !lines.length) return html;
   const box = `<p style="margin:0 0 10px"><strong>${lines.map(escapeText).join('<br>')}</strong></p>`;
   return String(html).replace('<div class="container">', () => '<div class="container">' + box);
 }
 
-export const benchNoteText = (lines) => (lines && lines.length ? `\n\n${lines.join('\n')}` : '');
+// The customer reads the order note (it prints on the packing slip): only the success line goes there. A failure is for Jerry's email only.
+export const benchNoteLines = (lines) => (lines || []).filter((l) => !/FAILED/.test(l));
+export const benchFailures = (lines) => (lines || []).filter((l) => /FAILED/.test(l));
+export const benchNoteText = (lines) => { const ok = benchNoteLines(lines); return ok.length ? `\n\n${ok.join('\n')}` : ''; };
+
+const emailed = new WeakSet();
+/** Call after an internal email carrying the lines has gone out: the handler's last step then sends no second one. */
+export const benchPlusEmailed = (orderData) => { emailed.add(orderData); };
+export const benchPlusWasEmailed = (orderData) => emailed.has(orderData);
+
+// The short email for a failed grant on an order with no other email (a Plus bought alone, or a report that never went out).
+export function buildBenchFailureEmail(orderData, failures) {
+  const n = orderData.order_number != null ? orderData.order_number : (orderData.name || 'n/a');
+  const adminUrl = orderData.id && process.env.SHOPIFY_STORE_DOMAIN ? `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/orders/${orderData.id}` : null;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div class="container" style="font-family:Arial,sans-serif;max-width:640px"><h2>Bench Plus not granted, order #${escapeText(n)}</h2><p><strong>${failures.map(escapeText).join('<br>')}</strong></p>${adminUrl ? `<p><a href="${escapeText(adminUrl)}">Open the order</a></p>` : ''}</div></body></html>`;
+  return { subject: `ACTION REQUIRED: order #${n}: Bench Plus not granted`.replace(/[\r\n]+/g, ' '), html, images: [] };
+}
