@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runWebhook, createMock } from './helpers/webhook-harness.mjs';
-import { preconfiguredOrder, preconfiguredMock } from './helpers/preconfigured-order.mjs';
+import { runWebhook, createMock, loadSample } from './helpers/webhook-harness.mjs';
+import { benchGrantsWanted } from '../_lib/bench-plus.js';
+import { preconfiguredOrder, preconfiguredMock, preconfiguredBuild } from './helpers/preconfigured-order.mjs';
 
 const INDEX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'api', 'index.js');
 const URL_ = 'https://plan.example.test/api/bench-plan';
@@ -23,7 +24,11 @@ async function run(order, env = ON, answer = 'ok') {
   return { ...r, grants, html: r.emails.map((e) => e.html).join('\n') };
 }
 const plusLine = { id: 1, title: 'Bench Plus 1 year', sku: 'BENCH-PLUS-1Y', quantity: 1, price: '1.00', properties: [] };
-const build = () => preconfiguredOrder({ rule: null });
+// A builder order with a customer-supplied front hub (the store's "Your Own Hub" component); `regular()` is the same order without it.
+const regular = () => preconfiguredOrder({ rule: null });
+const withBuild = (change, rule = null) => { const b = preconfiguredBuild(); change(b); return preconfiguredOrder({ rule, build: b }); };
+const ownHub = (b) => { b.components.frontHub = { ...b.components.frontHub, title: 'Your Own Hub', vendor: 'Your Own Component' }; };
+const build = () => withBuild(ownHub);
 const both = () => { const o = build(); o.line_items.push(plusLine); return o; };
 const plusOnly = () => ({ ...build(), note: 'Ring the bell', line_items: [plusLine] });
 const GRANTED = 'Bench Plus: granted until Dec 25, 2027';
@@ -77,6 +82,30 @@ test('one grant works and one fails: the note has only the success line, the rep
   const mock = createMock(preconfiguredMock()), inner = mock.fetch;
   mock.fetch = async (u, init) => (String(u) !== URL_ ? inner(u, init) : (n++ === 0 ? { ok: true, status: 200, json: async () => ({ ok: true, until: '2027-12-25T17:00:00Z' }) } : { ok: false, status: 500, json: async () => ({ ok: false }) }));
   const r = await runWebhook(INDEX, 'orders/create', both(), { mock, env: ON }), h = r.emails.map((e) => e.html).join('');
-  assert.ok(r.note.includes(GRANTED)); assert.equal(r.note.includes('FAILED'), false);
+  assert.ok(r.note.includes(GRANTED)); assert.equal(r.note.includes('Bench Plus: FAILED'), false);
   assert.ok(h.includes(GRANTED)); assert.ok(h.includes(FAILED)); assert.equal(r.emails.length, 1);
+});
+
+test('which orders get the free year: own hub, own rim, own spokes, a flag; not a regular build, a ready-made wheelset or a System build', () => {
+  Object.assign(process.env, ON);
+  const own = (kind) => (b) => { b.components[kind] = { ...b.components[kind], title: 'Your Own Part', vendor: 'Your Own Component' }; };
+  for (const change of [own('frontHub'), own('rearRim'), own('frontSpokes'), (b) => { b.components.rearRim.supplied = true; }, (b) => { b.customerSupplied.rear.hub = true; }]) {
+    assert.deepEqual(benchGrantsWanted(withBuild(change)), ['build_order']);
+  }
+  assert.deepEqual(benchGrantsWanted(regular()), []);
+  assert.deepEqual(benchGrantsWanted(preconfiguredOrder()), []); // ready-made wheelset
+  const system = loadSample('system', 'hydra2-wheelset-32f-32r'); system.financial_status = 'paid';
+  assert.deepEqual(benchGrantsWanted(system), []);
+  const p = system.line_items.flatMap((l) => l.properties || []).find((x) => x.name === '_build'), b = JSON.parse(p.value);
+  b.components.frontRim.supplied = true; p.value = JSON.stringify(b);
+  assert.deepEqual(benchGrantsWanted(system), []); // a System build never, own rim or not
+  const bought = regular(); bought.line_items.push(plusLine);
+  assert.deepEqual(benchGrantsWanted(bought), ['purchase']);
+});
+
+test('the sample order with the customer\'s own rear hub gets the year; a regular order gets no line and no call', async () => {
+  const sample = loadSample('standard', 'rimbrake-front-own-rear-hub'); sample.financial_status = 'paid'; sample.email = 'customer@example.com';
+  assert.deepEqual(benchGrantsWanted(sample), ['build_order']);
+  const r = await run(regular());
+  assert.equal(r.grants.length, 0); assert.equal(/Bench Plus/.test(r.note + r.html), false);
 });
