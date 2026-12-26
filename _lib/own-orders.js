@@ -1,7 +1,7 @@
 // _lib/own-orders.js
 // OWN-ORDERS: the private API behind the ops dashboard tab "Own-component orders" (api/own-orders.js). Lists open orders where the CUSTOMER SENDS a hub or rim, turns a Bench
 // spoke_result object into the plain-text length block, and writes that block into ONE order note (only when Jerry presses the button; nothing here runs by itself).
-// Customer data: only the first and last name are requested; e-mail addresses and phone numbers are blanked out of any free text that is returned. Nothing is logged but codes.
+// Customer data: only the first and last name on the shipping or billing address are requested (the token has no read_customers, so the customer field is refused); e-mail addresses and phone numbers are blanked out of any free text that is returned. Nothing is logged but codes.
 import { timeoutSignal, shopifyTimeoutMs } from './http-timeout.js';
 import { findSystemBuildRecipe } from './system-build.js';
 
@@ -18,7 +18,7 @@ const bad = (message) => { throw new OwnOrdersError(400, 'BAD_REQUEST', message)
 
 /* ---------------------------------------------------------------- Shopify */
 
-export const LIST_QUERY = `query ownOrders($after: String) { orders(first: ${PAGE}, after: $after, sortKey: CREATED_AT, reverse: true, query: "status:open (financial_status:paid OR financial_status:partially_refunded)") { pageInfo { hasNextPage endCursor } nodes { legacyResourceId name createdAt cancelledAt note displayFinancialStatus displayFulfillmentStatus customer { firstName lastName } lineItems(first: 60) { nodes { title customAttributes { key value } } } } } }`;
+export const LIST_QUERY = `query ownOrders($after: String) { orders(first: ${PAGE}, after: $after, sortKey: CREATED_AT, reverse: true, query: "status:open (financial_status:paid OR financial_status:partially_refunded)") { pageInfo { hasNextPage endCursor } nodes { legacyResourceId name createdAt cancelledAt note displayFinancialStatus displayFulfillmentStatus shippingAddress { firstName lastName } billingAddress { firstName lastName } lineItems(first: 60) { nodes { title customAttributes { key value } } } } } }`;
 export const ORDER_QUERY = `query ownOrder($id: ID!) { order(id: $id) { id name cancelledAt note } }`;
 export const NOTE_MUTATION = `mutation orderUpdate($input: OrderInput!) { orderUpdate(input: $input) { order { id } userErrors { field message } } }`;
 
@@ -31,13 +31,15 @@ async function gql(query, variables, deps) {
   });
   if (!res.ok) throw new Error(`Shopify answered ${res.status}`);
   const json = await res.json();
-  // a token without access to customer names still lists the orders (name left empty); every other error fails
-  const errors = (json.errors || []).filter((e) => !(Array.isArray(e.path) && e.path.includes('customer') && json.data));
+  const errors = json.errors || [];
   if (errors.length) throw new Error(`Shopify error: ${String((errors[0].extensions && errors[0].extensions.code) || 'GraphQL')}`);
   return json.data;
 }
 
 /* ---------------------------------------------------------------- list */
+
+// first + last name from the shipping address, else (pickup or no shipping) from the billing address
+const nameOf = (o) => [o.shippingAddress, o.billingAddress].map((a) => [a && a.firstName, a && a.lastName].filter(Boolean).join(' ').trim()).find(Boolean) || '';
 
 export const redact = (s) => String(s == null ? '' : s)
   .replace(/[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/g, '[email removed]')
@@ -76,7 +78,7 @@ export async function listOwnOrders(deps = {}) {
       if (!parts.length || orders.length >= MAX_ORDERS) continue;
       orders.push({
         id: String(o.legacyResourceId), name: o.name, createdAt: o.createdAt,
-        customerName: redact([o.customer && o.customer.firstName, o.customer && o.customer.lastName].filter(Boolean).join(' ')),
+        customerName: redact(nameOf(o)),
         parts, note: redact(o.note), hasLengthBlock: !!findBlock(String(o.note || ''))
       });
     }
