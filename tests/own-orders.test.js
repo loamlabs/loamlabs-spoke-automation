@@ -13,7 +13,7 @@ const recipe = (change = () => {}) => {
 };
 const line = (title, props) => ({ title, customAttributes: Object.entries(props).map(([key, value]) => ({ key, value })) });
 const order = (n, build, extra = {}) => ({ legacyResourceId: String(n), name: `#${n}`, createdAt: '2026-12-01T00:00:00Z', cancelledAt: null, note: null, displayFinancialStatus: 'PAID', displayFulfillmentStatus: 'UNFULFILLED',
-  customer: { firstName: 'Sam', lastName: 'Rider' }, lineItems: { nodes: [line('Custom Wheel Build', { _is_custom_wheel_build: 'true', _build: JSON.stringify(build) })] }, ...extra });
+  shippingAddress: { firstName: 'Sam', lastName: 'Rider' }, billingAddress: { firstName: 'Pat', lastName: 'Payer' }, lineItems: { nodes: [line('Custom Wheel Build', { _is_custom_wheel_build: 'true', _build: JSON.stringify(build) })] }, ...extra });
 const ownHub = (b) => { b.components.rearHub = part('Your Own Hub', 'Your Own Component'); };
 
 function shop({ orders = [], one = null } = {}) {
@@ -45,7 +45,7 @@ test('list: own hub and own rim only; not spokes only, System, regular, cancelle
     order(3, recipe((b) => { b.components.frontSpokes = part('Your Own Spokes', 'Your Own Component'); b.components.frontNipples.supplied = true; })),
     order(4, sys), order(5, recipe()), order(6, recipe(ownHub), { cancelledAt: '2026-12-02T00:00:00Z' }),
     order(7, recipe(ownHub), { displayFulfillmentStatus: 'FULFILLED' }), order(8, recipe(ownHub), { displayFinancialStatus: 'PENDING' }),
-    order(9, recipe(ownHub), { note: `x\n\n${BLOCK_START}\ny\n${BLOCK_END}`, customer: null })
+    order(9, recipe(ownHub), { note: `x\n\n${BLOCK_START}\ny\n${BLOCK_END}`, shippingAddress: null, billingAddress: null })
   ] });
   const r = await call({ action: 'list' }, { s });
   assert.equal(r.code, 200); assert.deepEqual(r.body.orders.map((o) => o.name), ['#1', '#2', '#9']);
@@ -54,7 +54,7 @@ test('list: own hub and own rim only; not spokes only, System, regular, cancelle
   assert.equal(r.body.orders[0].customerName, 'Sam Rider'); assert.equal(r.body.orders[2].customerName, '');
   assert.deepEqual(r.body.orders.map((o) => o.hasLengthBlock), [false, false, true]);
   assert.equal(/@|867|5309/.test(JSON.stringify(r.body)), false);
-  assert.equal(/email|phone|address/i.test(s.calls[0].query), false); assert.equal(s.writes().length, 0);
+  assert.equal(/email|phone|address[0-9]|city|zip|customer/i.test(s.calls[0].query), false); assert.equal(s.writes().length, 0);
 });
 
 test('preview: single wheel and wheelset text; writes nothing and reads nothing', async () => {
@@ -101,4 +101,10 @@ test('secret: env missing 503, wrong or missing 401 with no detail, GET 405, rat
   for (let i = 0; i < 60; i++) assert.equal((await call({ action: 'list' }, { handler })).code, 200);
   assert.equal((await call({ action: 'list' }, { handler })).code, 429);
   assert.equal((await call({ action: 'list' }, { s: { fetchImpl: async () => ({ ok: false, status: 500 }) } })).code, 502);
+});
+
+test('customer name: shipping name, else billing name (no shipping address, or a blank one)', async () => {
+  const s = shop({ orders: [order(1, recipe(ownHub)), order(2, recipe(ownHub), { shippingAddress: null }), order(3, recipe(ownHub), { shippingAddress: { firstName: '', lastName: null } })] });
+  const r = await call({ action: 'list' }, { s });
+  assert.deepEqual(r.body.orders.map((o) => o.customerName), ['Sam Rider', 'Pat Payer', 'Pat Payer']);
 });
