@@ -15,11 +15,18 @@ export const CONVERTED_UNIT_MAX = 2.0;
 const POS = ['front', 'rear'];
 const lc = (s) => String(s == null ? '' : s).trim().toLowerCase();
 
+// NIPPLE-SL-NAMES: the two products have been titled "Sapim Brass Nipples", "Sapim Brass Nipples - SL (Secure Lock)" and "Sapim SL Brass Nipples" (same for Aluminum).
+/** The title without the SL / Secure Lock mark: "Sapim Brass Nipples - SL (Secure Lock)" and "Sapim SL Brass Nipples" -> "Sapim Brass Nipples". Other words are kept. */
+export const plainNippleTitle = (title) => String(title == null ? '' : title).replace(/\(\s*secure lock\s*\)/i, ' ').replace(/(\s+-)?\s+SL(?![\w-])/i, ' ').replace(/\s+/g, ' ').trim();
+/** One key per builder nipple product, whichever of its titles is used. */
+export const nippleTitleKey = (title) => lc(plainNippleTitle(title));
+export const isBuilderNippleTitle = (title) => NIPPLE_TITLES.some((t) => lc(t) === nippleTitleKey(title));
+
 /** True when the order line is a builder nipple line (by product id when the line has one, else by the exact product title). The $0.75 bundle product is never matched. */
 export function isBuilderNippleLine(li) {
   if (!li || typeof li !== 'object') return false;
   if (li.product_id != null && li.product_id !== '') return NIPPLE_PRODUCT_IDS.includes(Number(li.product_id));
-  return NIPPLE_TITLES.some((t) => lc(li.title || li.name) === lc(t));
+  return isBuilderNippleTitle(li.title || li.name);
 }
 
 /** True when the line is a builder nipple line of the per-nipple model: unit price above 0 and below $2.00. */

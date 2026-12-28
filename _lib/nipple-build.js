@@ -16,7 +16,7 @@
 
 import { SIDES, MAX_NAME_CHARS, cap, clip, countColors, propValue, optionValue, feeCoverage } from './system-build.js';
 import { nippleTableHex, isHex6 } from './studio-nipples.js';
-import { wheelUsesPerCountNipples } from './nipple-lines.js'; // NIPPLE-PER-COUNT
+import { wheelUsesPerCountNipples, isBuilderNippleTitle, plainNippleTitle } from './nipple-lines.js'; // NIPPLE-PER-COUNT
 
 export const NIPPLE_FEE = { name: 'Custom Nipple Color Configuration', variantId: 67928782668083, variantTitle: 'Mixed nipple colors', price: 15 };
 const own = (obj, key) => obj != null && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, key);
@@ -71,7 +71,8 @@ export function cartNippleOf(recipe, pos) {
   const title = clip(comp.title || '', 120);
   if (!title) return null;
   const color = optionValue(comp, 'Color') || (typeof comp.variantTitle === 'string' ? comp.variantTitle.split('/')[0].trim() : null) || null;
-  const material = title.replace(/^\s*sapim\s+/i, '').replace(/\s*(spoke\s+)?nipples?\s*$/i, '').trim() || title;
+  const named = isBuilderNippleTitle(title) ? plainNippleTitle(title) : title; // NIPPLE-SL-NAMES: "Brass", not "SL Brass"
+  const material = named.replace(/^\s*sapim\s+/i, '').replace(/\s*(spoke\s+)?nipples?\s*$/i, '').trim() || title;
   return { product: title, material: clip(material, 40), color: color && !LEGACY.test(String(color)) ? clip(color, MAX_NAME_CHARS) : null };
 }
 

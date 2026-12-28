@@ -1,7 +1,7 @@
 // EMAIL-LINES: two extra lines in the key inputs of the builder email and the order note: "Freehub body: SRAM XD" (rear wheel) and "Rule: <preconfigured rule name>".
 // Printed only when the value exists, so every order without them is byte-identical to before. Pure functions, no network.
 import { cartNippleOf, nippleInfoFor } from './nipple-build.js'; // NIPPLES-ROW; NIPPLE-LINE-NOTICE
-import { convertedNippleLinesOf, nippleLineWheels, nippleColorOfLine, isBuilderNippleLine, NIPPLE_TITLES, CONVERTED_UNIT_MAX } from './nipple-lines.js'; // NIPPLE-LINE-NOTICE
+import { convertedNippleLinesOf, nippleLineWheels, nippleColorOfLine, isBuilderNippleLine, isBuilderNippleTitle, nippleTitleKey, CONVERTED_UNIT_MAX } from './nipple-lines.js'; // NIPPLE-LINE-NOTICE
 import { variantPartsOf, isPerSpokeLine, wheelsOfLine } from './per-spoke.js'; // PER-SPOKE-LINE-NOTICE
 import { propValue, spokeCountOf } from './system-build.js'; // PER-SPOKE-LINE-NOTICE
 
@@ -373,10 +373,10 @@ function missingNippleLineNotices(orderData, buildRecipe) {
   for (const p of wheelsOfBuild) {
     const comp = buildRecipe.components && buildRecipe.components[`${p}Nipples`];
     if (!comp || comp.isVirtual || comp.supplied || comp.isIncluded || comp.vendor === 'Your Own Component') continue;
-    if (!NIPPLE_TITLES.some((t) => lc(t) === lc(comp.title))) continue;
+    if (!isBuilderNippleTitle(comp.title)) continue;
     const unitCents = Number((comp.perUnit && comp.perUnit.unitCents) || comp.price);
     if (!(unitCents > 0 && unitCents < CONVERTED_UNIT_MAX * 100)) continue; // flat per-wheel price: not a per-nipple wheel
-    if (nippleLines.some((li) => lc(li.title || li.name) === lc(comp.title) && nippleLineWheels(li).includes(p))) continue;
+    if (nippleLines.some((li) => nippleTitleKey(li.title || li.name) === nippleTitleKey(comp.title) && nippleLineWheels(li).includes(p))) continue;
     const key = `${comp.title}|${unitCents}`;
     if (!groups.has(key)) groups.set(key, { title: String(comp.title).trim(), unit: unitCents / 100, wheels: [] });
     groups.get(key).wheels.push(p);
@@ -412,8 +412,8 @@ export function nippleLineNotice(orderData, buildRecipe) {
     const lc = (s) => String(s == null ? '' : s).trim().toLowerCase();
     const groups = new Map();
     for (const li of lines) {
-      const title = lc(li.title || li.name);
-      const users = POS.filter((p) => comps[p + 'Nipples'] && lc(comps[p + 'Nipples'].title) === title);
+      const title = nippleTitleKey(li.title || li.name);
+      const users = POS.filter((p) => comps[p + 'Nipples'] && nippleTitleKey(comps[p + 'Nipples'].title) === title);
       if (!users.length) continue; // not the nipple product of this build's recipe: not ours to judge
       const named = nippleLineWheels(li);
       const wheels = named.filter((p) => users.includes(p));
