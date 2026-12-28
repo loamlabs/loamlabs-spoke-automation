@@ -110,3 +110,35 @@ test('Step 3 add-on line: steel body on the rear hub in email, sheet and note; n
 test('Step 3 add-on line of another build, or on a front wheel, is still flagged', () => {
   for (const line of [step3Line('555'), step3Line('900001', 'Front')]) assert.deepEqual(hopeSteelInfo(order(hopeBuild(), line)).orphan, [STEEL_ORPHAN]);
 });
+
+// Stand-alone product page: a Hope Pro 5 rear hub bought on its own with the free steel body as a linked add-on.
+const loneHubLine = (title = 'Hope Pro5 Rear Hub - 6-Bolt', buildId = 'solo1') => ({ id: 15103, title, vendor: 'Hope', variant_title: '32h / Black / 12x148mm (Boost)', quantity: 1, price: '300.00',
+  properties: [{ name: '_BuildID', value: buildId }] });
+
+test('hub only, no wheel build: no steel email and no orphan', async () => {
+  for (const line of [step3Line('solo1'), step3Line('solo1', ''), steelLine('solo1')]) {
+    const o = order(hopeBuild(), loneHubLine(), line); o.line_items.shift();
+    assert.deepEqual(hopeSteelInfo(o).orphan, []);
+    assert.equal((await run(o)).emails.length, 0);
+  }
+});
+
+test('hub only: another maker, an RS4 hub or a bearing kit does not silence the alarm', () => {
+  for (const title of ['Test Rear Hub', 'Hope RS4 Rear Hub - Centerlock', 'Hope Pro 5 Rear Ceramic Bearing Upgrade, Hub Body']) {
+    const o = order(hopeBuild(), loneHubLine(title), step3Line('solo1')); o.line_items.shift();
+    assert.deepEqual(hopeSteelInfo(o).orphan, [STEEL_ORPHAN]);
+  }
+});
+
+test('wheel build plus a separate Hope rear hub with a steel body: no orphan; the build keeps its own body', async () => {
+  const o = order(hopeBuild(), loneHubLine(), step3Line('solo1'));
+  const info = hopeSteelInfo(o);
+  assert.deepEqual([info.steel, info.orphan], [false, []]);
+  const h = html(await run(o));
+  assert.equal(h.includes(STEEL_ORPHAN), false); assert.ok(h.includes('RHP532N148SA'));
+});
+
+test('wheel build that cannot take the steel body still flags it, separate hub or not; the build\'s own hub line is not a separate hub', () => {
+  assert.deepEqual(hopeSteelInfo(order(preconfiguredBuild(), loneHubLine(), step3Line('900001'))).orphan, [STEEL_ORPHAN]);
+  assert.deepEqual(hopeSteelInfo(order(preconfiguredBuild(), loneHubLine('Hope Pro5 Rear Hub - 6-Bolt', '900001'), step3Line('555'))).orphan, [STEEL_ORPHAN]);
+});

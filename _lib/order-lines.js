@@ -122,7 +122,10 @@ export function isSteelBodyLine(li) {
   return propValue(li, '_product_handle') === 'hope-pro5-steel-hg-freehub-body' || /steel\s+HG\s+freehub/i.test(String((li && (li.title || li.name)) || ''));
 }
 
-/** Every wheel build line of the order, in order: { recipe, steel, takesSteel }. Plus the steel lines that no Hope HG rear of the same build takes. */
+// A Hope Pro 5 rear hub sold as its own line (not part of a wheel build of this order): the steel body bought with it needs no alarm.
+const isHopeRearHubLine = (li) => /^Hope Pro ?5\b.*\bRear Hub\b/i.test(String(li.title || li.name || ''));
+
+/** Every wheel build line of the order, in order: { recipe, steel, takesSteel }. Plus whether a steel line has neither a Hope HG rear of its build nor a stand-alone Hope Pro 5 rear hub. */
 function steelOwner(li) {
   const parent = propValue(li, '_parent_build_id');
   if (parent) return String(parent);
@@ -143,7 +146,9 @@ function steelBuilds(orderData) {
     const takesSteel = !!(hopeHgOrder(recipe, true) || (hopeDhOrder(recipe) || {}).freehub === STEEL_BODY);
     builds.push({ recipe, id, steel: steelIds.includes(id), takesSteel });
   }
-  const orphan = steelIds.some((id) => !builds.some((b) => b.id === id && b.takesSteel));
+  const buildIds = new Set(builds.map((b) => b.id));
+  const loneHub = items.some((li) => isHopeRearHubLine(li) && !buildIds.has(`${propValue(li, '_BuildID')}-ACC`));
+  const orphan = steelIds.some((id) => !builds.some((b) => b.id === id && b.takesSteel) && !(loneHub && !buildIds.has(id)));
   return { builds, orphan };
 }
 
@@ -164,7 +169,7 @@ export function hopeSteelInfo(orderData) {
   }
 }
 
-// An order with a steel body line but no wheel build at all (the build was removed from the cart): no report is made, so one short internal email says it.
+// An order with a steel body line but no wheel build and no Hope Pro 5 rear hub (the build was removed from the cart): no report is made, so one short internal email says it.
 export function buildSteelOnlyEmail({ orderData }) {
   const o = orderData || {};
   const n = o.order_number != null ? o.order_number : (o.name || 'n/a');
