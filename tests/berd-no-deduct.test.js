@@ -1,5 +1,6 @@
 // BERD-NO-DEDUCT: product metafield custom.deduct_length_stock = "No" (Berd spokes are not stocked by length) and reading ALL variants of a spoke product (more than 250).
 // Real api/index.js with Shopify and Resend mocked (no network). Blank setting = today's behaviour.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

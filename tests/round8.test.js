@@ -1,6 +1,7 @@
 // Round 8: the webhook is answered first; the images, the order note and the emails run after the answer (Vercel waitUntil).
 // The harness (helpers/webhook-harness.mjs) offers a waitUntil like Vercel's and returns after the answer AND the background work, with the time of each
 // (replyMs, doneMs) and a snapshot of what had happened when the answer was sent (atReply).
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

@@ -1,5 +1,6 @@
 // Standard orders that carry the theme's standardStudio key: parse, images, side-label captions, the customer email, the painted-spoke list, the fee-rule
 // cross-checks, dedupe on a re-delivered webhook, and hostile input. Orders WITHOUT the key must be untouched (also proven by npm run proof:standard).
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

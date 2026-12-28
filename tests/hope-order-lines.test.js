@@ -1,4 +1,5 @@
 // HOPE-ORDER-LINES: the Hope DH steel body and the Hook Flange front spacer kit, in the builder email and the order sheet only. The order note (customer-read) does not change.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

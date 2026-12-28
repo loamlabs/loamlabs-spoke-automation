@@ -1,5 +1,6 @@
 // STOCK-FAIL-LENGTHS: when the stock step cannot run (spoke without a Color option, or without a product id), the note and the builder email still print the
 // calculated lengths and spoke counts with the failure status beside them, never "undefined x undefinedmm". Nothing is deducted; lengths and the subject are unchanged.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

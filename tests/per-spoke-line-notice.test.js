@@ -1,6 +1,7 @@
 // PER-SPOKE-LINE-NOTICE: perSpokeLineNotice(orderData, buildRecipe) in _lib/order-lines.js. A per-spoke ("Each") spoke line whose quantity is below the build's spoke count is an
 // under-charge (SPOKE LINE QUANTITY TOO LOW, with the missing spokes and the about-$), above it an over-charge (TOO HIGH). Old "-" lines and non-spoke lines are never touched; orders without
 // Each lines are untouched; the function never throws. Real-shaped order data (the repo's Standard Studio samples are real webhook payloads), plus the whole webhook for the mail wiring.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

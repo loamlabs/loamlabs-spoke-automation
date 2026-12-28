@@ -1,4 +1,5 @@
 // ROAD-FREEHUB-FLAG: "ORDER ROAD FREEHUB BODY" in the builder email, its subject and the order sheet, never in the order note. Fake orders and fake stores only.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

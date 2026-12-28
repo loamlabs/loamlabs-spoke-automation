@@ -1,4 +1,5 @@
 // ADDON-LINES: optional add-ons show in the builder email and the order sheet, never in the order note.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

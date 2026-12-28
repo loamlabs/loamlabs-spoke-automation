@@ -4,6 +4,7 @@
 //  2. An optional hub metafield custom.berd_compatible (blank, ok, inserts, no, check) with custom.berd_note: with Berd spokes and `no` or `check` the order says so (note WARNINGS, red box,
 //     ACTION REQUIRED subject). With no metafield the code does nothing.
 // Run with: npm test   (or node --test tests/berd-no-radial-and-flag.test.js)
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

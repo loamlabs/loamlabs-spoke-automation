@@ -16,6 +16,7 @@ import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLeng
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
 import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, hopeSteelInfo, buildSteelOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { addonLines, addAddonSection } from '../_lib/addon-lines.js';
+import { doubleSquareInfo, addDoubleSquareBanner, tagDoubleSquare, buildRecipesOf } from '../_lib/double-square.js'; // DOUBLE-SQUARE: builder email, order tag, order sheet; never the order note
 import { benchGrantsWanted, benchPlusLines, benchPlusEmailed, benchPlusWasEmailed, benchNoteLines, benchFailures, buildBenchFailureEmail, addBenchSection, benchNoteText } from '../_lib/bench-plus.js'; // BENCH-PLUS (off unless BENCH_PLUS_GRANTS=on)
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
@@ -357,6 +358,7 @@ async function sendPlainFailureEmail(orderData, error, kind, state = {}) {
         const report = buildFailureEmail({ orderData, error, kind });
         const road = roadBodyNotices(orderData); // ROAD-FREEHUB-FLAG: the red line also on the plain failure email
         if (road.length) { report.html = addAttentionNotice(report.html, road); report.subject = `ACTION REQUIRED: ${report.subject}`; }
+        if (state.doubleSquare) { report.html = addDoubleSquareBanner(report.html, state.doubleSquare); report.subject = state.doubleSquare.prefix + report.subject; } // DOUBLE-SQUARE
         const sent = await sendSystemEmail({ report });
         state.internalSent = true;
         console.log(`✅ ORDER #${n}: plain failure email sent. Resend ID: ${sent.id}`);
@@ -601,6 +603,18 @@ async function handleOrderCreate(orderData) {
                     const flagged = [...berdFlagNotices(buildReport), ...berdLengthNotices(buildReport)]; // BERD-LENGTH-WARNINGS joins the hub flag lines
                     if (flagged.length) { buildReport.attention = [...(buildReport.attention || []), ...flagged]; buildReport.errors = [...(buildReport.errors || []), ...flagged]; }
                 }
+                { // DOUBLE-SQUARE: may these rims take double square nipples? A second build's rims are read too. Display only.
+                    let rimData = componentData;
+                    const others = buildRecipesOf(orderData).slice(1);
+                    if (others.length) {
+                        try {
+                            const more = await fetchComponentData({ components: Object.fromEntries(others.flatMap((r, i) => ['frontRim', 'rearRim'].map((k) => [`${k}${i}`, r.components && r.components[k]]))) });
+                            rimData = new Map([...componentData, ...(more || [])]);
+                        } catch (e) { console.error('DOUBLE-SQUARE: rim data of the other wheel builds not read:', e && e.message); }
+                    }
+                    const ds = doubleSquareInfo(orderData, rimData);
+                    if (ds) buildReport.doubleSquare = ds;
+                }
                 console.log("✅ Initial Build Report:", JSON.stringify(buildReport, null, 2));
 
                 // Clear cache before starting processing
@@ -667,8 +681,10 @@ async function handleOrderCreate(orderData) {
                 // Everything above changed inventory and must finish before the answer. The rest (images, note, emails) runs after it.
                 standardDedupeKey = null; // inventory is done: a failure after this point must not release the claim (a manual re-delivery would deduct again)
                 afterReply = async () => {
-                const state = { internalSent: false };
+                const state = { internalSent: false, doubleSquare: buildReport.doubleSquare };
                 try {
+                // DOUBLE-SQUARE: the order tag first; when it cannot be added the banner says so. Never throws.
+                if (buildReport.doubleSquare && !(await tagDoubleSquare(orderData, buildReport.doubleSquare, shopifyAdminApiQuery))) buildReport.doubleSquare.lines.push(`The order tag ${buildReport.doubleSquare.tags.join(', ')} could not be added; add it by hand.`);
                 // SPOKE-STOCK-ALERTS: variants this order took spokes from that are now under their trigger (variant threshold, else 5). Never throws; a failed read only skips the section.
                 { const r = await computeStockAlerts(shopifyAdminApiQuery, stockDeductions); buildReport.stockAlerts = r.alerts; if (r.problem) console.warn('SPOKE-STOCK-ALERTS:', r.problem); }
                 // STANDARD-STUDIO: the color report additions (images, color tables, painted-spoke list). Never throws; absent for orders without the key.
@@ -1442,7 +1458,8 @@ export async function sendEmailReport(report, orderData, buildRecipe, extra, opt
     emailHtml = addStockAlertSection(emailHtml, report.stockAlerts); // SPOKE-STOCK-ALERTS: "Order these spokes" (under the red check box, above the report)
     emailHtml = addAttentionNotice(emailHtml, report.attention); // ORDER-CHECK-FLAGS
     emailHtml = addHubWarningNotice(emailHtml, report.hubWarnings, escapeText); // HUB-KIT-NOTE: yellow, not an error, no subject change
-    const emailSubject = `${reportNeedsAction(report, anySideNotDeducted(report)) ? 'ACTION REQUIRED: ' : ''}Spoke Calculation Complete for Order #${orderNumber}`;
+    emailHtml = addDoubleSquareBanner(emailHtml, report.doubleSquare); // DOUBLE-SQUARE: last, so it is the top banner
+    const emailSubject = `${report.doubleSquare ? report.doubleSquare.prefix : ''}${reportNeedsAction(report, anySideNotDeducted(report)) ? 'ACTION REQUIRED: ' : ''}Spoke Calculation Complete for Order #${orderNumber}`;
 
     // STANDARD-STUDIO: with images the email goes through the Resend REST API so the wheel images can be inline attachments (content ids), like System;
     // the sender, reply-to and subject are exactly today's. If that fails the normal SDK send below still runs (without images).

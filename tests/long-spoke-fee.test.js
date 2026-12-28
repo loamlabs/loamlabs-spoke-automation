@@ -1,5 +1,6 @@
 // LONG-SPOKE-FEE: one "Long Spoke Cutting" fee per wheel that needs a spoke over the vendor's length (310 mm). The engine checks the cart line (ACTION REQUIRED in the builder email)
 // and lists the spokes to cut to order, by colour. Nothing of it goes into the order note.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

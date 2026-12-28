@@ -1,6 +1,7 @@
 // PER-SPOKE: the order engine accepts both cart models for builder spoke products (old: flat "-" variant, quantity 1 per wheel; new: per-spoke variant "Each",
 // quantity = the wheel's spoke count, merged Front/Rear line = front + rear) and says ACTION REQUIRED when a per-spoke variant comes with the wrong quantity.
 // Real api/index.js with Shopify and Resend mocked (no network).
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
