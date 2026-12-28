@@ -5,18 +5,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runWebhook, createMock } from './helpers/webhook-harness.mjs';
 import { preconfiguredOrder, preconfiguredMock, preconfiguredBuild, preconfiguredMetafields, PRE } from './helpers/preconfigured-order.mjs';
-import { doubleSquareInfo, DOUBLE_SQUARE_NIPPLE_HEIGHT_MM, DOUBLE_SQUARE_MARGIN_MM, tagDoubleSquare, addDoubleSquareBanner } from '../_lib/double-square.js';
+import { doubleSquareInfo, DOUBLE_SQUARE_NIPPLE_HEIGHT_MM, DOUBLE_SQUARE_MARGIN_MM, DOUBLE_SQUARE_UNKNOWN_CHECK_BELOW_TOTAL_MM, tagDoubleSquare, addDoubleSquareBanner } from '../_lib/double-square.js';
 import { buildOrderSheet } from '../_lib/order-sheet.js';
 
 const INDEX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'api', 'index.js');
 const SUBJECT = 'Spoke Calculation Complete for Order #90301';
 
-// front / rear = { inner, override, washer, policy } of the store rim product
+// front / rear = { inner, total, override, washer, policy } of the store rim product
 function metafields(front = {}, rear = {}) {
   const mf = preconfiguredMetafields();
   for (const [id, r] of [[PRE.frontRim, front], [PRE.rearRim, rear]]) {
     mf[id] = { ...mf[id], nipple_washer_thickness: r.washer || '0.0', rim_washer_policy: r.policy || 'Not Compatible',
-      ...(r.override === undefined ? {} : { double_square_override: r.override }), ...(r.inner === undefined ? {} : { rim_inner_depth_mm: r.inner }) };
+      ...(r.override === undefined ? {} : { double_square_override: r.override }), ...(r.inner === undefined ? {} : { rim_inner_depth_mm: r.inner }), ...(r.total === undefined ? {} : { rim_depth_mm: r.total }) };
   }
   return mf;
 }
@@ -69,7 +69,7 @@ const checkLine = (who, reason) => `CHECK before using double square nipples: ${
 const OWN_UNKNOWN = 'Front wheel: OWN RIM: inner depth unknown. Measure before using double square nipples.';
 const NO = { prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square'] }, CHECK = { prefix: '[CHECK DOUBLE SQUARE] ', tags: ['check-double-square'] }, NONE = { prefix: '', tags: [] };
 
-test('the two numbers are in one place', () => assert.deepEqual([DOUBLE_SQUARE_NIPPLE_HEIGHT_MM, DOUBLE_SQUARE_MARGIN_MM], [8, 2]));
+test('the three numbers are in one place', () => assert.deepEqual([DOUBLE_SQUARE_NIPPLE_HEIGHT_MM, DOUBLE_SQUARE_MARGIN_MM, DOUBLE_SQUARE_UNKNOWN_CHECK_BELOW_TOTAL_MM], [8, 2, 22]));
 
 test('NO front and rear', () => expect('NO front and rear', mockOrder({ front: SHALLOW, rear: SHALLOW }), { lines: [noLine('Front', F), noLine('Rear', R)], ...NO }));
 
@@ -78,6 +78,16 @@ test('NO rear only', () => expect('NO rear only', mockOrder({ front: GOOD, rear:
 test('CHECK (tight)', () => expect('CHECK tight', mockOrder({ front: { inner: '9.5' }, rear: GOOD }), { lines: [checkLine(`Front rim ${F}`, 'tight, 1.5 mm spare')], ...CHECK }));
 
 test('CHECK (inner depth blank)', () => expect('CHECK blank', mockOrder({ front: GOOD, rear: {} }), { lines: [checkLine(`Rear rim ${R}`, 'inner depth not on file')], ...CHECK }));
+
+test('inner blank, total height 18 mm: still CHECK', () => expect('CHECK blank, total 18', mockOrder({ front: GOOD, rear: { total: '18.0' } }), { lines: [checkLine(`Rear rim ${R}`, 'inner depth not on file')], ...CHECK }));
+
+test('inner blank, total height 22 mm or more: no alert', () => expect('blank, total 22 and 30', mockOrder({ front: { total: '22' }, rear: { total: '30.0' } }), { lines: [], ...NONE }));
+
+test('a measured inner depth wins over a deep total height; override beats a blank', () => {
+  const lines = (front, rear) => { const o = mockOrder({ front, rear }); return doubleSquareInfo(o.order, o.data).lines; };
+  assert.deepEqual(lines({ inner: '7', total: '40' }, GOOD), [noLine('Front', F)]);
+  assert.deepEqual(lines({ total: '40', override: 'NO' }, GOOD), [`DO NOT USE DOUBLE SQUARE NIPPLES: Front rim ${F}: this rim is marked NO in the store.`]);
+});
 
 test('override NO beats a deep inner depth', () => expect('override NO', mockOrder({ front: { ...GOOD, override: 'NO' }, rear: GOOD }),
   { lines: [`DO NOT USE DOUBLE SQUARE NIPPLES: Front rim ${F}: this rim is marked NO in the store.`], ...NO }));

@@ -3,17 +3,20 @@
 // tire-side hole, so each order says so before the wheel is built. (Nipple length, 16 or 18 mm, only changes the hub end and does not matter here.)
 // The rule, for every rim: need = nipple height + washer thickness.
 //   custom.double_square_override NO -> NO; OK -> no alert.
-//   custom.rim_inner_depth_mm (room from the nipple seat to the underside of the tire-side wall): below need -> NO; below need + margin -> CHECK; blank -> CHECK.
+//   custom.rim_inner_depth_mm (room from the nipple seat to the underside of the tire-side wall): below need -> NO; below need + margin -> CHECK.
+//   Inner depth blank: custom.rim_depth_mm (TOTAL height, a weak guide) under DOUBLE_SQUARE_UNKNOWN_CHECK_BELOW_TOTAL_MM, or blank too -> CHECK; else no alert.
 // A customer's own rim has no metafields: only an INNER depth on the order line counts. A total rim height is never used as inner depth.
 // INTERNAL ONLY (builder email, order tags, order sheet). Never the order note: the customer reads it on the packing slip.
 // I9 System builds are not checked: they are laced with Industry Nine's own spokes and nipples.
 // Pure except tagDoubleSquare. Never throws.
 import { findSystemBuildRecipe, propValue } from './system-build.js';
 
-/** THE ONE PLACE for the two numbers. Height: from where the double square touches the rim to the back where the wrench goes (Jerry measured it). */
+/** THE ONE PLACE for the three numbers. Height: from where the double square touches the rim to the back where the wrench goes (Jerry measured it). */
 export const DOUBLE_SQUARE_NIPPLE_HEIGHT_MM = 8.0;
 /** Spare room Jerry wants on top of that before no warning is shown (he may later raise it to 4). */
 export const DOUBLE_SQUARE_MARGIN_MM = 2.0;
+/** Only when the inner depth is not measured: a rim whose TOTAL height is under this (or unknown) still says CHECK. It only keeps deep rims quiet; it never says NO. */
+export const DOUBLE_SQUARE_UNKNOWN_CHECK_BELOW_TOTAL_MM = 22;
 
 export const DOUBLE_SQUARE = {
   NO: { rank: 2, prefix: '[NO DOUBLE SQUARE] ', tag: 'no-double-square' },
@@ -91,7 +94,9 @@ function judgeStore(meta, { label, comp }) {
   const washer = (meta && meta.rim_washer_policy !== 'Not Compatible' && num(meta.nipple_washer_thickness)) || 0;
   if (override === 'NO') return inner != null && round(inner) < needFor(washer) ? noRoom(who, inner, washer) : { status: 'NO', text: `DO NOT USE DOUBLE SQUARE NIPPLES: ${who}: this rim is marked NO in the store.` };
   if (inner != null) return judgeDepth(who, inner, washer);
-  return testSettings.blankMeansOk ? null : check(who, 'inner depth not on file');
+  const total = num(meta && meta.rim_depth_mm);
+  if (testSettings.blankMeansOk || (total != null && total >= DOUBLE_SQUARE_UNKNOWN_CHECK_BELOW_TOTAL_MM)) return null;
+  return check(who, 'inner depth not on file');
 }
 
 /**
