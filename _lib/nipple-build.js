@@ -16,7 +16,7 @@
 
 import { SIDES, MAX_NAME_CHARS, cap, clip, countColors, propValue, optionValue, feeCoverage } from './system-build.js';
 import { nippleTableHex, isHex6 } from './studio-nipples.js';
-import { wheelUsesPerCountNipples, isBuilderNippleTitle, plainNippleTitle } from './nipple-lines.js'; // NIPPLE-PER-COUNT
+import { wheelUsesPerCountNipples, isBuilderNippleTitle, plainNippleTitle, nippleProductIdOf, nippleEntryOf } from './nipple-lines.js'; // NIPPLE-PER-COUNT
 
 export const NIPPLE_FEE = { name: 'Custom Nipple Color Configuration', variantId: 67928782668083, variantTitle: 'Mixed nipple colors', price: 15 };
 const own = (obj, key) => obj != null && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, key);
@@ -65,14 +65,16 @@ export function nippleHexOf(recipe, name) {
 
 const LEGACY = /^custom configuration$/i;
 // The nipple component of the cart: { product, material, color } ("Sapim Brass Nipples" -> "Brass"). Colors are read from the selected option.
-export function cartNippleOf(recipe, pos) {
+export function cartNippleOf(recipe, pos, orderData = null) {
   const comp = recipe?.components?.[pos + 'Nipples'];
   if (!comp || typeof comp !== 'object' || comp.isVirtual) return null;
   const title = clip(comp.title || '', 120);
   if (!title) return null;
   const color = optionValue(comp, 'Color') || (typeof comp.variantTitle === 'string' ? comp.variantTitle.split('/')[0].trim() : null) || null;
   const named = isBuilderNippleTitle(title) ? plainNippleTitle(title) : title; // NIPPLE-SL-NAMES: "Brass", not "SL Brass"
-  const material = named.replace(/^\s*sapim\s+/i, '').replace(/\s*(spoke\s+)?nipples?\s*$/i, '').trim() || title;
+  // NIPPLE-BY-ID: the listed short name ("Brass" / "Aluminum") wins over whatever the title says today
+  const listed = nippleEntryOf(nippleProductIdOf(comp, { orderData }));
+  const material = (listed && listed.material) || named.replace(/^\s*sapim\s+/i, '').replace(/\s*(spoke\s+)?nipples?\s*$/i, '').trim() || title;
   return { product: title, material: clip(material, 40), color: color && !LEGACY.test(String(color)) ? clip(color, MAX_NAME_CHARS) : null };
 }
 
@@ -92,7 +94,7 @@ export function nippleInfoFor(recipe, pos, cfg, orderData, opts = {}) {
   const warnings = [];
   const value = recipe?.standardStudio?.studio;
   const saved = value && typeof value === 'object' && value.nipples && typeof value.nipples === 'object' ? value.nipples[pos] : null;
-  const cart = cartNippleOf(recipe, pos);
+  const cart = cartNippleOf(recipe, pos, orderData);
   let nipples = null, picture = null; // picture: the nipple hex per spoke of a wheel that is NOT mixed (one color), drawn in the email pictures; null = nothing known to draw
   if (saved && typeof saved === 'object') {
     const cartColor = cart && cart.color;
