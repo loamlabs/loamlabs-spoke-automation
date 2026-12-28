@@ -6,8 +6,19 @@
 import { propValue } from './system-build.js';
 import { variantPartsOf, wheelsOfLine } from './per-spoke.js';
 
-/** The two builder nipple products (Sapim Brass Nipples, Sapim Aluminum Nipples), the only ones carrying the tag component:nipple. */
-export const NIPPLE_PRODUCT_IDS = [9737493905715, 9737495216435];
+// NIPPLE-BY-ID: a nipple product is known by its PRODUCT id (handles and ids survive a rename). To add one, add a line here.
+// material: the short name in the pull lines; without it the name is read from the title. variants: lets a build (which stores only a variant id) be recognized on its own.
+export const NIPPLE_CATALOG = [
+  { productId: 9737493905715, material: 'Brass', variants: [51476658979123, 51476659011891] },
+  { productId: 9737495216435, material: 'Aluminum', variants: [51476712554803, 51476712587571, 51476717109555, 51476717994291, 51476718027059, 51476718059827, 51476718092595, 51476718125363, 51476718158131, 51476718190899, 51476718223667, 51476718256435] },
+  { productId: 15522769305907, material: 'Brass' },      // Sapim Brass Spoke Nipples - 14G
+  { productId: 10191716548915, material: 'Aluminum' },   // Sapim Aluminum Spoke Nipples - 14G
+  // draft builder products (Dec 24, not for sale yet)
+  { productId: 15584127385907 }, { productId: 15584127484211 }, { productId: 15584127549747 }, { productId: 15584127615283 },
+  { productId: 15584127648051 }, { productId: 15584127713587 }, { productId: 15584127746355 }, { productId: 15584127779123 },
+];
+export const NIPPLE_PRODUCT_IDS = NIPPLE_CATALOG.map((p) => p.productId);
+/** Titles used only when no id can be found (with or without the SL / Secure Lock mark). */
 export const NIPPLE_TITLES = ['Sapim Brass Nipples', 'Sapim Aluminum Nipples'];
 /** A nipple line whose unit price is below this is a per-nipple line (the flat per-wheel prices are $19.99 and $25.99, the per-nipple prices $0.63 and $0.82). */
 export const CONVERTED_UNIT_MAX = 2.0;
@@ -22,10 +33,41 @@ export const plainNippleTitle = (title) => String(title == null ? '' : title).re
 export const nippleTitleKey = (title) => lc(plainNippleTitle(title));
 export const isBuilderNippleTitle = (title) => NIPPLE_TITLES.some((t) => lc(t) === nippleTitleKey(title));
 
+const idNum = (v) => Number(String(v == null ? '' : v).split('/').pop()) || null;
+export const nippleEntryOf = (productId) => NIPPLE_CATALOG.find((p) => p.productId === idNum(productId)) || null;
+
+/** The product id of a build's nipple component, or null. In order: the build itself, the variant list above, the store data, an order line of the same variant. */
+export function nippleProductIdOf(comp, { componentData = null, orderData = null } = {}) {
+  if (!comp || typeof comp !== 'object') return null;
+  if (idNum(comp.productId)) return idNum(comp.productId);
+  const variant = idNum(comp.variantId);
+  if (!variant) return null;
+  const listed = NIPPLE_CATALOG.find((p) => (p.variants || []).includes(variant));
+  if (listed) return listed.productId;
+  const meta = componentData && (typeof componentData.get === 'function' ? componentData.get(comp.variantId) : componentData[comp.variantId]);
+  if (meta && idNum(meta._parent_product_id)) return idNum(meta._parent_product_id);
+  const line = (Array.isArray(orderData && orderData.line_items) ? orderData.line_items : []).find((li) => li && idNum(li.variant_id) === variant && idNum(li.product_id));
+  return line ? idNum(line.product_id) : null;
+}
+
+/** True when the build's nipple component is one of our nipple products: by id; by title only when no id can be found. */
+export function isBuilderNippleComponent(comp, data) {
+  const id = nippleProductIdOf(comp, data);
+  return id ? !!nippleEntryOf(id) : isBuilderNippleTitle(comp && comp.title);
+}
+
+/** True when an order line and a build's nipple component are the same product: by product or variant id; by title only when an id is missing. */
+export function sameNippleProduct(li, comp, data) {
+  const id = nippleProductIdOf(comp, data);
+  if (id && idNum(li.product_id)) return id === idNum(li.product_id);
+  if (idNum(li.variant_id) && idNum(li.variant_id) === idNum(comp.variantId)) return true;
+  return nippleTitleKey(li.title || li.name) === nippleTitleKey(comp.title);
+}
+
 /** True when the order line is a builder nipple line (by product id when the line has one, else by the exact product title). The $0.75 bundle product is never matched. */
 export function isBuilderNippleLine(li) {
   if (!li || typeof li !== 'object') return false;
-  if (li.product_id != null && li.product_id !== '') return NIPPLE_PRODUCT_IDS.includes(Number(li.product_id));
+  if (li.product_id != null && li.product_id !== '') return !!nippleEntryOf(li.product_id);
   return isBuilderNippleTitle(li.title || li.name);
 }
 

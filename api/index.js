@@ -594,7 +594,7 @@ async function handleOrderCreate(orderData) {
                 }
                 { // PER-SPOKE-LINE-NOTICE: a per-spoke variant (Length "Each") on spoke lines whose quantity is not the wheel's spoke count (too LOW = under-charge, too HIGH = over-charge): note WARNINGS,
                   // email top, subject ACTION REQUIRED. Lengths and stock are not affected; orders without Each lines get nothing; the function never throws (an unreadable order gives one neutral line).
-                    const wrong = [...perSpokeLineNotice(orderData, buildRecipe), ...nippleLineNotice(orderData, buildRecipe)].map((n) => `${n}.`); // NIPPLE-LINE-NOTICE: the same box and subject for a nipple line whose quantity is not the wheel's hole count
+                    const wrong = [...perSpokeLineNotice(orderData, buildRecipe), ...nippleLineNotice(orderData, buildRecipe, componentData)].map((n) => `${n}.`); // NIPPLE-LINE-NOTICE: the same box and subject for a nipple line whose quantity is not the wheel's hole count
                     if (wrong.length) { buildReport.attention = [...(buildReport.attention || []), ...wrong]; buildReport.errors = [...(buildReport.errors || []), ...wrong]; }
                 }
                 { // BERD-HUB-FLAG + BERD-LENGTH-WARNINGS: a hub flagged no or check in the store (custom.berd_compatible) with Berd spokes, or a Berd length out of range / a short PolyLight on a straight pull hub: note WARNINGS, red box, ACTION REQUIRED subject. Lengths and stock are not affected.
