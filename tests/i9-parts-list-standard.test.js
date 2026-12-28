@@ -79,7 +79,7 @@ test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: t
     { position: 'rear', text: 'customer-supplied', customerSupplied: true, i9Code: null }
   ]);
   assert.equal('warnings' in L, false, 'no warnings key without I9 spokes');
-  assert.deepEqual(s.orderChecks, ['Front', 'Rear'].map((w) => `${w} wheel: OWN RIM: depth unknown. Measure before using double square nipples.`), 'DOUBLE-SQUARE: an own rim has no depth on the order');
+  assert.deepEqual(s.orderChecks, ['Front', 'Rear'].map((w) => `${w} wheel: OWN RIM: inner depth unknown. Measure before using double square nipples.`), 'DOUBLE-SQUARE: an own rim has no inner depth on the order');
   assert.ok([...L.sections.hubs.lines, ...L.sections.rims.lines].every((x) => L.text.includes(x)), 'the section lines are lines of the text');
   assert.equal(/spoke|nipple/i.test(L.text), false, 'no spoke or nipple word in the parts list');
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s, 'plain JSON');

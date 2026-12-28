@@ -5,18 +5,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runWebhook, createMock } from './helpers/webhook-harness.mjs';
 import { preconfiguredOrder, preconfiguredMock, preconfiguredBuild, preconfiguredMetafields, PRE } from './helpers/preconfigured-order.mjs';
-import { doubleSquareInfo, DOUBLE_SQUARE_MIN_DEPTH_MM, tagDoubleSquare, addDoubleSquareBanner } from '../_lib/double-square.js';
+import { doubleSquareInfo, DOUBLE_SQUARE_NIPPLE_HEIGHT_MM, DOUBLE_SQUARE_MARGIN_MM, tagDoubleSquare, addDoubleSquareBanner } from '../_lib/double-square.js';
 import { buildOrderSheet } from '../_lib/order-sheet.js';
 
 const INDEX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'api', 'index.js');
 const SUBJECT = 'Spoke Calculation Complete for Order #90301';
 
-// front / rear = { status, depth, washer, policy } of the store rim product
+// front / rear = { inner, override, washer, policy } of the store rim product
 function metafields(front = {}, rear = {}) {
   const mf = preconfiguredMetafields();
   for (const [id, r] of [[PRE.frontRim, front], [PRE.rearRim, rear]]) {
     mf[id] = { ...mf[id], nipple_washer_thickness: r.washer || '0.0', rim_washer_policy: r.policy || 'Not Compatible',
-      ...(r.status === undefined ? {} : { double_square_status: r.status }), ...(r.depth === undefined ? {} : { rim_depth_mm: r.depth }) };
+      ...(r.override === undefined ? {} : { double_square_override: r.override }), ...(r.inner === undefined ? {} : { rim_inner_depth_mm: r.inner }) };
   }
   return mf;
 }
@@ -62,54 +62,57 @@ async function expect(name, o, { lines, prefix, tags }) {
   return r;
 }
 
-const DUALLY = { status: 'NO', depth: '18.0' };
-const noLine = (w, title, depth = '18 mm', min = '21 mm') => `DO NOT USE DOUBLE SQUARE NIPPLES on this build: ${w} rim ${title} is too shallow (${depth}; double square needs ${min} or more with this rim's washers).`;
+const SHALLOW = { inner: '7.0' }, GOOD = { inner: '14.0' };
 const F = 'Test Rim 40 GR 700c Carbon Rim', R = 'Test Rim 44 GR 700c Carbon Rim';
+const noLine = (w, title, inner = '7 mm', need = '8 mm', washer = '0 mm') => `DO NOT USE DOUBLE SQUARE NIPPLES: ${w} rim ${title}: room inside the rim is ${inner}, double square needs ${need} (8 mm nipple + ${washer} washer).`;
+const checkLine = (who, reason) => `CHECK before using double square nipples: ${who} (${reason}). Test one nipple first.`;
+const OWN_UNKNOWN = 'Front wheel: OWN RIM: inner depth unknown. Measure before using double square nipples.';
+const NO = { prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square'] }, CHECK = { prefix: '[CHECK DOUBLE SQUARE] ', tags: ['check-double-square'] }, NONE = { prefix: '', tags: [] };
 
-test('the number is in one place', () => assert.equal(DOUBLE_SQUARE_MIN_DEPTH_MM, 21));
+test('the two numbers are in one place', () => assert.deepEqual([DOUBLE_SQUARE_NIPPLE_HEIGHT_MM, DOUBLE_SQUARE_MARGIN_MM], [8, 2]));
 
-test('NO front and rear (Dually-like)', () => expect('NO front and rear', mockOrder({ front: DUALLY, rear: DUALLY }),
-  { lines: [noLine('Front', F), noLine('Rear', R)], prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square'] }));
+test('NO front and rear', () => expect('NO front and rear', mockOrder({ front: SHALLOW, rear: SHALLOW }), { lines: [noLine('Front', F), noLine('Rear', R)], ...NO }));
 
-test('NO rear only', () => expect('NO rear only', mockOrder({ front: { status: 'OK', depth: '30' }, rear: DUALLY }),
-  { lines: [noLine('Rear', R)], prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square'] }));
+test('NO rear only', () => expect('NO rear only', mockOrder({ front: GOOD, rear: SHALLOW }), { lines: [noLine('Rear', R)], ...NO }));
 
-test('the washer thickness lowers the depth needed', () => expect('NO with washers', mockOrder({ front: { status: 'NO', depth: '17.0', washer: '0.6', policy: 'Mandatory' }, rear: { status: 'OK' } }),
-  { lines: [noLine('Front', F, '17 mm', '20.4 mm')], prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square'] }));
+test('CHECK (tight)', () => expect('CHECK tight', mockOrder({ front: { inner: '9.5' }, rear: GOOD }), { lines: [checkLine(`Front rim ${F}`, 'tight, 1.5 mm spare')], ...CHECK }));
 
-test('CHECK', () => expect('CHECK', mockOrder({ front: { status: 'CHECK', depth: '20' }, rear: { status: 'OK' } }),
-  { lines: [`CHECK before using double square nipples: Front rim ${F} (20 mm) is close to the limit. Test one nipple first.`], prefix: '[CHECK DOUBLE SQUARE] ', tags: ['check-double-square'] }));
+test('CHECK (inner depth blank)', () => expect('CHECK blank', mockOrder({ front: GOOD, rear: {} }), { lines: [checkLine(`Rear rim ${R}`, 'inner depth not on file')], ...CHECK }));
 
-test('blank = not assessed', () => expect('blank', mockOrder({ front: { status: 'OK' }, rear: {} }),
-  { lines: [`CHECK before using double square nipples: Rear rim ${R}: rim not assessed for double square yet.`], prefix: '[CHECK DOUBLE SQUARE] ', tags: ['check-double-square'] }));
+test('override NO beats a deep inner depth', () => expect('override NO', mockOrder({ front: { ...GOOD, override: 'NO' }, rear: GOOD }),
+  { lines: [`DO NOT USE DOUBLE SQUARE NIPPLES: Front rim ${F}: this rim is marked NO in the store.`], ...NO }));
 
-test('OK: no banner, no prefix, no tag', () => expect('OK', mockOrder({ front: { status: 'OK', depth: '30' }, rear: { status: 'ok' } }), { lines: [], prefix: '', tags: [] }));
+test('override OK silences a shallow and a blank rim', () => expect('override OK', mockOrder({ front: { ...SHALLOW, override: 'OK' }, rear: { override: 'ok' } }), { lines: [], ...NONE }));
 
-test('NO and CHECK together: NO first, its prefix, both tags', () => expect('mixed NO + CHECK', mockOrder({ front: { status: 'CHECK', depth: '20' }, rear: DUALLY }),
-  { lines: [noLine('Rear', R), `CHECK before using double square nipples: Front rim ${F} (20 mm) is close to the limit. Test one nipple first.`], prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square', 'check-double-square'] }));
+test('OK: no banner, no prefix, no tag (10 mm with no washer is the OK line)', () => expect('OK', mockOrder({ front: { inner: '10.0' }, rear: GOOD }), { lines: [], ...NONE }));
 
-test('a rim marked NO that is deep enough on paper does not claim it is too shallow', () => {
-  const o = mockOrder({ front: { status: 'NO', depth: '22' }, rear: { status: 'OK' } });
-  assert.deepEqual(doubleSquareInfo(o.order, o.data).lines, [`DO NOT USE DOUBLE SQUARE NIPPLES on this build: Front rim ${F} is marked NO for double square (22 mm).`]);
+test('washer rim: the washer is added to the need', () => expect('washer rim', mockOrder({ front: { inner: '8.4', washer: '0.6', policy: 'Mandatory' }, rear: { inner: '10.4', washer: '0.6', policy: 'Optional' } }),
+  { lines: [noLine('Front', F, '8.4 mm', '8.6 mm', '0.6 mm'), checkLine(`Rear rim ${R}`, 'tight, 1.8 mm spare')], prefix: NO.prefix, tags: ['no-double-square', 'check-double-square'] }));
+
+test('a washer value on a rim that takes no washers is not added', () => {
+  const o = mockOrder({ front: { inner: '10.0', washer: '0.6', policy: 'Not Compatible' }, rear: GOOD });
+  assert.equal(doubleSquareInfo(o.order, o.data), null);
 });
 
-test('own rim without depth (what orders carry today)', () => expect('own rim, no depth', mockOrder({ build: ownBuild(), extraLines: [ownLine()], rear: { status: 'OK' } }),
-  { lines: ['Front wheel: OWN RIM: depth unknown. Measure before using double square nipples.'], prefix: '[CHECK DOUBLE SQUARE] ', tags: ['check-double-square'] }));
+test('own rim as orders carry it today (nothing about depth)', () => expect('own rim', mockOrder({ build: ownBuild(), extraLines: [ownLine()], rear: GOOD }), { lines: [OWN_UNKNOWN], ...CHECK }));
 
-test('own rim with a shallow depth', () => expect('own rim, 18 mm', mockOrder({ build: ownBuild(), extraLines: [ownLine([{ name: 'Rim depth (mm)', value: '18' }])], rear: { status: 'OK' } }),
-  { lines: ["DO NOT USE DOUBLE SQUARE NIPPLES on this build: Front rim (customer's own) is too shallow (18 mm; double square needs 21 mm or more)."], prefix: '[NO DOUBLE SQUARE] ', tags: ['no-double-square'] }));
+test('own rim: a total rim height is never treated as inner depth', () => {
+  const o = mockOrder({ build: ownBuild(), extraLines: [ownLine([{ name: 'Rim depth (mm)', value: '30' }])], rear: GOOD });
+  assert.deepEqual(doubleSquareInfo(o.order, o.data).lines, [`${OWN_UNKNOWN} (The order gives a total rim height of 30 mm, which is not the inner depth.)`]);
+});
 
-test('own rim deep enough, with and without washer thickness', () => {
-  for (const props of [[{ name: 'Rim depth (mm)', value: '21' }], [{ name: 'Rim depth (mm)', value: '20' }, { name: 'Washer thickness (mm)', value: '1' }]]) {
-    const o = mockOrder({ build: ownBuild(), extraLines: [ownLine(props)], rear: { status: 'OK' } });
-    assert.equal(doubleSquareInfo(o.order, o.data), null);
-  }
+test('own rim with an inner depth box filled: the same rule applies', () => {
+  const info = (props) => { const o = mockOrder({ build: ownBuild(), extraLines: [ownLine(props)], rear: GOOD }); return doubleSquareInfo(o.order, o.data); };
+  assert.equal(info([{ name: 'Inner depth (mm)', value: '12' }]), null);
+  assert.deepEqual(info([{ name: 'Inner depth (mm)', value: '8.5' }, { name: 'Washer thickness (mm)', value: '1' }]).lines,
+    ["DO NOT USE DOUBLE SQUARE NIPPLES: Front rim (customer's own): room inside the rim is 8.5 mm, double square needs 9 mm (8 mm nipple + 1 mm washer)."]);
 });
 
 test('no rims at all, and a single front wheel', () => {
+  show('no rims', null, SUBJECT);
   assert.equal(doubleSquareInfo({ line_items: [{ title: 'Sapim spokes', quantity: 4, properties: [] }] }, new Map()), null);
   const b = preconfiguredBuild(); b.buildType = 'Front';
-  const o = mockOrder({ build: b, front: { status: 'OK' }, rear: DUALLY });
+  const o = mockOrder({ build: b, front: GOOD, rear: SHALLOW });
   assert.equal(doubleSquareInfo(o.order, o.data), null, 'a rear rim left over in a front-only build is not read');
 });
 

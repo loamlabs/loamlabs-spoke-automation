@@ -1,24 +1,30 @@
 // _lib/double-square.js
-// DOUBLE-SQUARE: Jerry builds with Sapim double square nipples. On a shallow rim the nipple pokes through the tire-side hole, so each order says so before the wheel is built.
-// The rim's answer is the PRODUCT metafield custom.double_square_status: OK, CHECK or NO (blank = not assessed yet, treated as CHECK). A customer's own rim has no metafield:
-// its depth (when the order carries one) is compared with DOUBLE_SQUARE_MIN_DEPTH_MM.
+// DOUBLE-SQUARE: Jerry builds with Sapim double square nipples. The second square sits on TOP of the nipple head; on a rim with little room inside, it pokes out through the
+// tire-side hole, so each order says so before the wheel is built. (Nipple length, 16 or 18 mm, only changes the hub end and does not matter here.)
+// The rule, for every rim: need = nipple height + washer thickness.
+//   custom.double_square_override NO -> NO; OK -> no alert.
+//   custom.rim_inner_depth_mm (room from the nipple seat to the underside of the tire-side wall): below need -> NO; below need + margin -> CHECK; blank -> CHECK.
+// A customer's own rim has no metafields: only an INNER depth on the order line counts. A total rim height is never used as inner depth.
 // INTERNAL ONLY (builder email, order tags, order sheet). Never the order note: the customer reads it on the packing slip.
 // I9 System builds are not checked: they are laced with Industry Nine's own spokes and nipples.
 // Pure except tagDoubleSquare. Never throws.
 import { findSystemBuildRecipe, propValue } from './system-build.js';
 
-/** THE ONE PLACE for the number. Minimum depth (mm) of a rim, washer included, for double square nipples. Jerry will give the final number. */
-export const DOUBLE_SQUARE_MIN_DEPTH_MM = 21;
+/** THE ONE PLACE for the two numbers. Height: from where the double square touches the rim to the back where the wrench goes (Jerry measured it). */
+export const DOUBLE_SQUARE_NIPPLE_HEIGHT_MM = 8.0;
+/** Spare room Jerry wants on top of that before no warning is shown (he may later raise it to 4). */
+export const DOUBLE_SQUARE_MARGIN_MM = 2.0;
 
 export const DOUBLE_SQUARE = {
   NO: { rank: 2, prefix: '[NO DOUBLE SQUARE] ', tag: 'no-double-square' },
   CHECK: { rank: 1, prefix: '[CHECK DOUBLE SQUARE] ', tag: 'check-double-square' }
 };
 // Property names read from a "Your Own Rim" line. The builder sends none of them today (a later job may add the box).
-export const OWN_DEPTH_PROPERTIES = ['Rim depth (mm)', 'Rim Depth (mm)', '_Rim_Depth_mm'];
+export const OWN_INNER_DEPTH_PROPERTIES = ['Inner depth (mm)', 'Rim inner depth (mm)', '_Rim_Inner_Depth_mm'];
+export const OWN_TOTAL_DEPTH_PROPERTIES = ['Rim depth (mm)', 'Rim Depth (mm)', '_Rim_Depth_mm']; // total height: only mentioned, never judged
 export const OWN_WASHER_PROPERTIES = ['Washer thickness (mm)', 'Washer Thickness (mm)', '_Washer_Thickness_mm'];
 
-// What a blank status on a store rim means. Only tests/helpers/rims-assessed.mjs changes it, for older tests whose made-up rims have no status.
+// What a store rim with no inner depth means. Only tests/helpers/rims-assessed.mjs changes it, for older tests whose made-up rims have none.
 export const testSettings = { blankMeansOk: false };
 
 const POS = [['front', 'Front'], ['rear', 'Rear']];
@@ -55,30 +61,37 @@ function ownLineOf(orderData, recipe, label) {
     && (!propValue(li, '_BuildID') || !recipe.buildId || String(propValue(li, '_BuildID')) === String(recipe.buildId))) || null;
 }
 
+const round = (n) => Math.round(n * 100) / 100;
+const needFor = (washer) => round(DOUBLE_SQUARE_NIPPLE_HEIGHT_MM + washer);
+const noRoom = (who, inner, washer) => ({ status: 'NO', text: `DO NOT USE DOUBLE SQUARE NIPPLES: ${who}: room inside the rim is ${mm(inner)}, double square needs ${mm(needFor(washer))} (${mm(DOUBLE_SQUARE_NIPPLE_HEIGHT_MM)} nipple + ${mm(washer)} washer).` });
+const check = (who, reason) => ({ status: 'CHECK', text: `CHECK before using double square nipples: ${who} (${reason}). Test one nipple first.` });
+
+// inner depth + washer -> NO, CHECK (tight) or null (OK)
+function judgeDepth(who, inner, washer) {
+  const need = needFor(washer);
+  if (round(inner) < need) return noRoom(who, inner, washer);
+  if (round(inner) < round(need + DOUBLE_SQUARE_MARGIN_MM)) return check(who, `tight, ${mm(inner - need)} spare`);
+  return null;
+}
+
 function judgeOwn(orderData, recipe, { label, comp }) {
   const line = ownLineOf(orderData, recipe, label);
-  const depth = (line ? firstProp(line, OWN_DEPTH_PROPERTIES) : null) ?? num(comp.rimDepthMm);
-  if (depth == null) return { status: 'CHECK', text: `${label} wheel: OWN RIM: depth unknown. Measure before using double square nipples.` };
-  const washer = (line ? firstProp(line, OWN_WASHER_PROPERTIES) : null) || 0;
-  if (depth + washer >= DOUBLE_SQUARE_MIN_DEPTH_MM) return null;
-  return { status: 'NO', text: `DO NOT USE DOUBLE SQUARE NIPPLES on this build: ${label} rim (customer's own) is too shallow (${mm(depth)}; double square needs ${mm(DOUBLE_SQUARE_MIN_DEPTH_MM - washer)} or more${washer ? " with this rim's washers" : ''}).` };
+  const inner = (line ? firstProp(line, OWN_INNER_DEPTH_PROPERTIES) : null) ?? num(comp.rimInnerDepthMm);
+  if (inner != null) return judgeDepth(`${label} rim (customer's own)`, inner, (line ? firstProp(line, OWN_WASHER_PROPERTIES) : null) || 0);
+  const total = (line ? firstProp(line, OWN_TOTAL_DEPTH_PROPERTIES) : null) ?? num(comp.rimDepthMm);
+  return { status: 'CHECK', text: `${label} wheel: OWN RIM: inner depth unknown. Measure before using double square nipples.${total == null ? '' : ` (The order gives a total rim height of ${mm(total)}, which is not the inner depth.)`}` };
 }
 
 function judgeStore(meta, { label, comp }) {
-  const raw = String((meta && meta.double_square_status) ?? '').trim().toUpperCase();
-  if (raw === 'OK' || (!raw && testSettings.blankMeansOk)) return null;
-  const title = String(comp.title || 'unnamed rim').trim();
-  const depth = num(meta && meta.rim_depth_mm);
-  const depthText = depth == null ? 'depth unknown' : mm(depth);
-  if (raw === 'NO') {
-    const washer = meta.rim_washer_policy === 'Not Compatible' ? 0 : num(meta.nipple_washer_thickness) || 0;
-    const min = DOUBLE_SQUARE_MIN_DEPTH_MM - washer;
-    // a rim marked NO that is not under the number (or has no depth) must not claim "needs more than it has"
-    const why = depth != null && depth < min ? `is too shallow (${depthText}; double square needs ${mm(min)} or more with this rim's washers)` : `is marked NO for double square (${depthText})`;
-    return { status: 'NO', text: `DO NOT USE DOUBLE SQUARE NIPPLES on this build: ${label} rim ${title} ${why}.` };
-  }
-  if (raw === 'CHECK') return { status: 'CHECK', text: `CHECK before using double square nipples: ${label} rim ${title} (${depthText}) is close to the limit. Test one nipple first.` };
-  return { status: 'CHECK', text: `CHECK before using double square nipples: ${label} rim ${title}: rim not assessed for double square yet${raw ? ` (the store field says "${raw}")` : ''}.` };
+  const override = String((meta && meta.double_square_override) ?? '').trim().toUpperCase();
+  if (override === 'OK') return null;
+  const who = `${label} rim ${String(comp.title || 'unnamed rim').trim()}`;
+  const inner = num(meta && meta.rim_inner_depth_mm);
+  // the washer the engine would use for this rim (none when the rim takes none)
+  const washer = (meta && meta.rim_washer_policy !== 'Not Compatible' && num(meta.nipple_washer_thickness)) || 0;
+  if (override === 'NO') return inner != null && round(inner) < needFor(washer) ? noRoom(who, inner, washer) : { status: 'NO', text: `DO NOT USE DOUBLE SQUARE NIPPLES: ${who}: this rim is marked NO in the store.` };
+  if (inner != null) return judgeDepth(who, inner, washer);
+  return testSettings.blankMeansOk ? null : check(who, 'inner depth not on file');
 }
 
 /**
