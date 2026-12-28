@@ -1,6 +1,7 @@
 // EXTRALITE-ESTIMATE (Jerry, Nov 23): the 22 Extralite hub variants whose geometry is estimated from the maker's drawing are flagged "CHECK BEFORE BUILDING" in the order note and the
 // builder email (a row in the wheel's key inputs and a "Hub note" at the top). The list is data/extralite-source/ESTIMATED_EXTRALITE_HUB_GEOMETRY.csv (Backend 2's file, byte for byte),
 // turned into _lib/estimated-extralite-hubs.js by scripts/generate-extralite-estimated-hubs.mjs. Lengths, stock, subject and recipients do not change; every other hub is untouched.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

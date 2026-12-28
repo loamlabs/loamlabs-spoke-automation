@@ -1,6 +1,7 @@
 // I9 PARTS TO ORDER (Dec 2026): a Standard order with an Industry Nine hub or an I9-family rim (Industry Nine aluminium, We Are One carbon) gets the order list in the ORDER SHEET only:
 // blocks D (hubs) and E (rims), scope 'parts', header "I9 PARTS TO ORDER". No spokes, no cart link, no pre-built check. Standard emails and order notes do not change.
 // Every order here is MADE UP (fake order numbers, the keyed sample's fake customer); real store variant ids are used only where I9's chart has to recognise a rim.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -77,7 +78,8 @@ test('#1485-like: Standard, two I9 Hydra2 hubs, both rims the customer\'s own: t
     { position: 'front', text: 'customer-supplied', customerSupplied: true, i9Code: null },
     { position: 'rear', text: 'customer-supplied', customerSupplied: true, i9Code: null }
   ]);
-  assert.equal('warnings' in L, false, 'no warnings key without I9 spokes'); assert.deepEqual(s.orderChecks, []);
+  assert.equal('warnings' in L, false, 'no warnings key without I9 spokes');
+  assert.deepEqual(s.orderChecks, ['Front', 'Rear'].map((w) => `${w} wheel: OWN RIM: inner depth unknown. Measure before using double square nipples.`), 'DOUBLE-SQUARE: an own rim has no inner depth on the order');
   assert.ok([...L.sections.hubs.lines, ...L.sections.rims.lines].every((x) => L.text.includes(x)), 'the section lines are lines of the text');
   assert.equal(/spoke|nipple/i.test(L.text), false, 'no spoke or nipple word in the parts list');
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s, 'plain JSON');

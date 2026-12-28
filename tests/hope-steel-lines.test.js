@@ -1,4 +1,5 @@
 // HOPE-STEEL-ADDON: the free steel HG body add-on on a non-DH Hope Pro 5 rear. Builder email and order sheet only; the order note, the subject and the stock do not change.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

@@ -1,6 +1,7 @@
 // Round 9: a note write that Shopify refuses (HTTP 200 with orderUpdate.userErrors) is a FAILED write: it is logged with the order number
 // ("ORDER #n: note write rejected: <messages>"), the existing fallbacks run (the internal email still goes out) and the internal email says the note
 // could not be written and why. A clean write still logs success and the email carries no notice.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

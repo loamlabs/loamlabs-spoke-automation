@@ -1,5 +1,6 @@
 // Round 7: time limits on every outbound call, the function duration setting, a System report that fails still sends a plain internal email,
 // and (round 8) back to ONE customer-email switch, SYSTEM_CUSTOMER_EMAIL, for System and keyed Standard orders.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

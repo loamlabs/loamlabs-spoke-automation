@@ -1,5 +1,6 @@
 // A preconfigured order: ONE line item (the master variant) carrying _build and _Preconfigured_Rule, no separate rim / hub / spoke lines.
 // These go through the real api/index.js with Shopify and Resend mocked (no network). Fixture: tests/helpers/preconfigured-order.mjs.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

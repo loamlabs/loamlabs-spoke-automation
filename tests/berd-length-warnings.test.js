@@ -3,6 +3,7 @@
 //  2. A side outside what Berd makes: PolyLight under 178 or over 340, PolyLightX under 265 or over 340: the side, the length and the range.
 // They join the PR 55 lines in report.attention (note WARNINGS, red box, ACTION REQUIRED subject). Lengths, lacing and stock never change; steel and every other Berd wheel are untouched.
 // Run with: npm test   (or node --test tests/berd-length-warnings.test.js)
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

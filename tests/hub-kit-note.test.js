@@ -2,6 +2,7 @@
 // lists in custom.required_addon_variants (with "(in this order)" when the kit is a line of the order), and warn (yellow, not an error, email only) about a kit that is not a line of the
 // order, a kit that cannot be looked up, an unreadable kit list, or a hub variant that is not a line of the order. Display only: lengths, stock, subject and recipients are the same
 // with and without. Real api/index.js with Shopify and Resend mocked (no network).
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

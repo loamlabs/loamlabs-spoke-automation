@@ -3,6 +3,7 @@
 //  - the "Custom Nipple Color Configuration" fee line is ignored like the spoke fee line: same lengths, same components, same inventory with and without it;
 //  - orders without nipple data (every older order, one nipple color per wheel) read exactly as before.
 // The five samples (samples/standard/std-nip-*.json) come from scripts/make-nipple-samples.mjs: three are REAL Release 15 carts, two are derived from one.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

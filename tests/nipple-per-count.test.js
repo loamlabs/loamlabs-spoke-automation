@@ -1,6 +1,7 @@
 // NIPPLE-PER-COUNT: the order engine reads BOTH nipple models. OLD: one nipple line per wheel at the flat per-wheel price ($19.99 / $25.99), quantity 1 (2 on a merged Front/Rear line).
 // NEW: builder nipple lines at a per-nipple price (below $2.00, $0.63 / $0.82), quantity = the wheel's hole count, one line per colour on a mixed wheel.
 // Whole webhook (real api/index.js, Shopify and Resend mocked) plus the pure functions. The model is read from the order line, so the engine is safe before the switch.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

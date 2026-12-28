@@ -2,6 +2,7 @@
 // freehub is on the wheel (DT Swiss end cap kits: DT0830 for XDR, DT0832 for HG road, on the 180 / 240 EXP SP hubs converted to 5x135 QR). The webhook reads it for the REAR wheel with the wheel's
 // freehub type and prints the kit through the existing HUB-KIT-NOTE path ("Kit needed ... (in this order)", warnings in the email only). Display only. Inert until a hub variant carries the field:
 // an order without it prints byte for byte as before. Real api/index.js with Shopify and Resend mocked (no network).
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

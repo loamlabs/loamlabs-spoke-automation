@@ -1,5 +1,6 @@
 // A spoke length that was NOT deducted from inventory must be impossible to miss: flagged in the FINAL SPOKE SUMMARY of the note and at the start of the email subject.
 // Wording only: lengths, rounding, variant matching and deductions are unchanged. Real api/index.js with Shopify and Resend mocked (no network).
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

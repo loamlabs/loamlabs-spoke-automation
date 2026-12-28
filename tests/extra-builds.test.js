@@ -1,5 +1,6 @@
 // ORDER-CHECK-FLAGS: the webhook calculates and deducts ONE wheel build (the first build line, quantity ignored). When the order has more, the note's WARNINGS, the top of the builder email and the
 // subject now say so. Orders with one build line of quantity 1 (with or without accessory lines) are byte-identical to before; lengths and stock never change.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

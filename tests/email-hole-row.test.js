@@ -1,6 +1,7 @@
 // EMAIL-HOLE-ROW: the builder email's "Hub Dimensions" table shows the "Spoke Hole Diameter" row for Hook Flange hubs as well as Classic Flange hubs
 // (Hook Flange lengths use the hole diameter since PR #22). Display only: same wording and number format, the value the engine used (a blank, missing or
 // non-numeric hole diameter shows the 2.6 default), the Straight Pull table (Spoke Offset rows, no hole row) is unchanged, and no length, note line or rule changes.
+import './helpers/rims-assessed.mjs'; // DOUBLE-SQUARE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
