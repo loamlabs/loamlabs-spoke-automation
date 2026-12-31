@@ -28,7 +28,7 @@ test('spoke without a Color option: lengths and counts are printed everywhere, s
   assert.equal(/undefined/.test(r.note), false, 'no "undefined" in the note'); assert.equal(/undefined/.test(html(r)), false, 'no "undefined" in the email');
   // the same lengths and counts as the working order (12 per side per length)
   for (const line of ['Left: 12 x 280mm (FAIL: No Color)', 'Right: 12 x 282mm (FAIL: No Color)', 'Left: 12 x 276mm (FAIL: No Color)', 'Right: 12 x 274mm (FAIL: No Color)']) assert.ok(r.note.includes(line), line);
-  assert.ok(r.note.includes('FRONT:  L: 12x280mm NOT DEDUCTED (no color)  |  R: 12x282mm NOT DEDUCTED (no color)'), 'note summary');
+  assert.ok(r.note.includes('FRONT:  L: 12x280mm (2-Cross) NOT DEDUCTED (no color)  |  R: 12x282mm (2-Cross) NOT DEDUCTED (no color)'), 'note summary');
   const t = text(html(r));
   assert.ok(t.includes('Left: 12 x 280mm Right: 12 x 282mm') || (t.includes('Left: 12 x 280mm') && t.includes('Right: 12 x 282mm')), 'email top block');
   assert.ok(t.includes('Left 12 x 280mm (FAIL: No Color)'), 'email inventory table');
@@ -42,7 +42,7 @@ test('spoke without a product id (the branch cannot be reached through the mocke
   const w = (inv) => ({ calculationSuccessful: true, crossPattern: 3, alert: null, inputs: { rim: 'R', erd: 600, washerThickness: 0, washerPolicy: 'Optional', finalErd: 600, hub: 'H', spokes: 'S', targetTension: 120 }, lengths: { left: { geo: '289.1', stretch: '0.6', rounded: 290 }, right: { geo: '291.0', stretch: '0.6', rounded: 292 } }, inventory: inv });
   const note = formatNote({ front: w(stockFailed(wheel, 16, 'FAIL: No Product ID')), rear: null });
   assert.equal(/undefined/.test(note), false);
-  assert.ok(note.includes('FRONT:  L: 16x290mm NOT DEDUCTED (no product id)  |  R: 16x292mm NOT DEDUCTED (no product id)'));
+  assert.ok(note.includes('FRONT:  L: 16x290mm (3-Cross) NOT DEDUCTED (no product id)  |  R: 16x292mm (3-Cross) NOT DEDUCTED (no product id)'));
   assert.ok(note.includes('Left: 16 x 290mm (FAIL: No Product ID)') && note.includes('Right: 16 x 292mm (FAIL: No Product ID)'));
   assert.equal(anySideNotDeducted({ front: w(stockFailed(wheel, 16, 'FAIL: No Product ID')) }), true, 'still flagged (subject ACTION REQUIRED)');
 });

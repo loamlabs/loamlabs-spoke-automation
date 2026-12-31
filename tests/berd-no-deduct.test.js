@@ -46,7 +46,7 @@ test('Berd coloured (uses White Berd stock) with "No" and no length variants at 
   assert.equal(r.inventoryAdjustments.length, 0);
   assert.equal(r.note.includes('NOT DEDUCTED') || r.note.includes('ACTION REQUIRED'), false);
   assert.equal(r.emails[0].subject, SUBJECT);
-  assert.ok(/FRONT:  L: 12x\d+mm  \|  R: 12x\d+mm/.test(summary(r.note)));
+  assert.ok(/FRONT:  L: 12x\d+mm \(2-Cross\)  \|  R: 12x\d+mm \(2-Cross\)/.test(summary(r.note)));
 });
 
 test('setting blank or any other value than "No" = today (flag raised when the variants are missing, deducted when present)', async () => {
@@ -72,7 +72,7 @@ test('"No" is read case and space insensitive: "no", " NO "', async () => {
 test('steel control (blank setting): 4 adjustments of the wheel counts, same wording as before', async () => {
   const r = await run(preconfiguredBuild(), { variantColors: ['Black'], variantLengths: [250, 310] });
   assert.equal(r.inventoryAdjustments.length, 4);
-  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm  |  R: 12x282mm\nREAR:  L: 12x276mm  |  R: 12x274mm');
+  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm (2-Cross)  |  R: 12x282mm (2-Cross)\nREAR:  L: 12x276mm (2-Cross)  |  R: 12x274mm (2-Cross)');
   assert.ok(r.note.includes('Left: 12 x 280mm (Adjusted)'));
   assert.equal(r.emails[0].subject, SUBJECT);
 });

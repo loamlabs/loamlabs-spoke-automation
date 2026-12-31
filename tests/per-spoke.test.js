@@ -113,7 +113,7 @@ test('whole webhook: old flat lines, correct per-spoke lines and wrong per-spoke
   const bad = await runOrder(webhookOrder('Black / Each', 1, 1));
   for (const r of [old, good, goodMerged, bad]) {
     assert.equal(r.status, 200);
-    assert.equal(summaryOf(r.note), 'FRONT:  L: 12x280mm  |  R: 12x282mm\nREAR:  L: 12x276mm  |  R: 12x274mm');
+    assert.equal(summaryOf(r.note), 'FRONT:  L: 12x280mm (2-Cross)  |  R: 12x282mm (2-Cross)\nREAR:  L: 12x276mm (2-Cross)  |  R: 12x274mm (2-Cross)');
     assert.equal(r.inventoryAdjustments.length, 4);
     assert.deepEqual(moves(r), moves(old));
   }

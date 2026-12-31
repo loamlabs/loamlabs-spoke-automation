@@ -20,7 +20,7 @@ function berdBuild() {
 
 test('odd Berd lengths with every variant present: deducted exactly, no flag, normal subject', async () => {
   const r = await run(berdBuild(), { variantColors: ['Black Berd'], variantLengths: [263, 307] });
-  assert.equal(summary(r.note), 'FRONT:  L: 12x279mm  |  R: 12x282mm\nREAR:  L: 12x277mm  |  R: 12x273mm');
+  assert.equal(summary(r.note), 'FRONT:  L: 12x279mm (2-Cross)  |  R: 12x282mm (2-Cross)\nREAR:  L: 12x277mm (2-Cross)  |  R: 12x273mm (2-Cross)');
   assert.equal(r.note.includes('NOT DEDUCTED'), false);
   assert.equal(r.emails[0].subject, 'Spoke Calculation Complete for Order #90301');
   assert.equal(r.inventoryAdjustments.length, 4, 'four length variants deducted');
@@ -29,7 +29,7 @@ test('odd Berd lengths with every variant present: deducted exactly, no flag, no
 
 test('no variant for one wheel: that wheel is flagged in the summary, the subject starts with ACTION REQUIRED, the good wheel is deducted and not flagged', async () => {
   const r = await run(preconfiguredBuild(), { variantLengths: [250, 277] }); // store ends at 277: front 280/282 missing, rear 276/274 present
-  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm NOT DEDUCTED (no variant)  |  R: 12x282mm NOT DEDUCTED (no variant)\nREAR:  L: 12x276mm  |  R: 12x274mm');
+  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm (2-Cross) NOT DEDUCTED (no variant)  |  R: 12x282mm (2-Cross) NOT DEDUCTED (no variant)\nREAR:  L: 12x276mm (2-Cross)  |  R: 12x274mm (2-Cross)');
   assert.equal(r.emails[0].subject, 'ACTION REQUIRED: Spoke Calculation Complete for Order #90301');
   assert.equal(r.inventoryAdjustments.length, 2, 'only the rear wheel was deducted');
   assert.ok(r.note.includes('Left: 12 x 280mm (ACTION REQUIRED: Variant not found!)'), 'the existing wheel-section wording is unchanged');
@@ -38,14 +38,14 @@ test('no variant for one wheel: that wheel is flagged in the summary, the subjec
 test('no variant on one side only (the other side exists): only that side is flagged', async () => {
   // variants 250..281 exist, so front right 282 is missing; everything else exists
   const r = await run(preconfiguredBuild(), { variantLengths: [250, 281] });
-  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm  |  R: 12x282mm NOT DEDUCTED (no variant)\nREAR:  L: 12x276mm  |  R: 12x274mm');
+  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm (2-Cross)  |  R: 12x282mm (2-Cross) NOT DEDUCTED (no variant)\nREAR:  L: 12x276mm (2-Cross)  |  R: 12x274mm (2-Cross)');
   assert.ok(r.emails[0].subject.startsWith('ACTION REQUIRED: '));
   assert.equal(r.inventoryAdjustments.length, 3);
 });
 
 test('no variant for either wheel (colour missing): all four sides flagged, subject flagged, nothing deducted', async () => {
   const r = await run(preconfiguredBuild(), { variantColors: ['Silver'], variantLengths: [250, 310] });
-  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm NOT DEDUCTED (no variant)  |  R: 12x282mm NOT DEDUCTED (no variant)\nREAR:  L: 12x276mm NOT DEDUCTED (no variant)  |  R: 12x274mm NOT DEDUCTED (no variant)');
+  assert.equal(summary(r.note), 'FRONT:  L: 12x280mm (2-Cross) NOT DEDUCTED (no variant)  |  R: 12x282mm (2-Cross) NOT DEDUCTED (no variant)\nREAR:  L: 12x276mm (2-Cross) NOT DEDUCTED (no variant)  |  R: 12x274mm (2-Cross) NOT DEDUCTED (no variant)');
   assert.ok(r.emails[0].subject.startsWith('ACTION REQUIRED: Spoke Calculation Complete for Order #90301'));
   assert.equal(r.inventoryAdjustments.length, 0);
 });
