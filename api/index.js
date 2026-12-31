@@ -14,15 +14,15 @@ import { findSystemBuildRecipe, findWheelBuildLineItem } from '../_lib/system-bu
 import { rimColorPolicy, rimLabel } from '../_lib/rim-color.js'; // RIM-COLOR: hub-choice orders name the rim color in the report
 import { berdCross, berdNoRadialAlert, berdFlagInputs, berdFlagNotices, berdLengthWarnings, berdLengthNotices, isBerdSpokes } from '../_lib/berd-hub-check.js'; // BERD-NO-RADIAL, BERD-HUB-FLAG
 import { hubInputsExtras, hubDisplayText, kitLineText, hubWarnings, addHubWarningNotice, attachKitLines } from '../_lib/hub-order-lines.js'; // HUB-KIT-NOTE
-import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, hopeSteelInfo, buildSteelOnlyEmail, addAttentionNotice, reportNeedsAction } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
+import { attachOrderLines,attachNippleRows, escapeText, extraBuildNotice, perSpokeLineNotice, nippleLineNotice, roadBodyNotices, buildRoadBodyOnlyEmail, hopeSteelInfo, buildSteelOnlyEmail, addAttentionNotice, reportNeedsAction, ruleNameOf } from '../_lib/order-lines.js'; // EMAIL-LINES: "Freehub body" and "Rule" lines in the key inputs; NIPPLES-ROW: the nipple product and color of a wheel without mixed nipples
 import { addonLines, addAddonSection } from '../_lib/addon-lines.js';
 import { doubleSquareInfo, addDoubleSquareBanner, tagDoubleSquare, buildRecipesOf } from '../_lib/double-square.js'; // DOUBLE-SQUARE: builder email, order tag, order sheet; never the order note
 import { benchGrantsWanted, benchPlusLines, benchPlusEmailed, benchPlusWasEmailed, benchNoteLines, benchFailures, buildBenchFailureEmail, addBenchSection, benchNoteText } from '../_lib/bench-plus.js'; // BENCH-PLUS (off unless BENCH_PLUS_GRANTS=on)
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
-import { slipBlock, withSlipBlock } from '../_lib/slip-block.js'; // SLIP-BLOCK: the short customer block for the packing slip
-import { claimSystemOrder, releaseSystemOrder, noteShowsProcessed, STANDARD_REPORT_MARKER } from '../_lib/system-dedupe.js';
+import { slipBlock, systemSlipBlock, withSlipBlock } from '../_lib/slip-block.js'; // SLIP-BLOCK: the short customer block for the packing slip
+import { claimSystemOrder, releaseSystemOrder, noteShowsProcessed, noteHasSystemReport, STANDARD_REPORT_MARKER } from '../_lib/system-dedupe.js';
 // STANDARD-STUDIO: Standard orders that carry the standardStudio key get color images, a painted-spoke list and the customer email as ADDITIONS.
 // Orders without the key take today's path unchanged.
 import { isStandardStudioRecipe } from '../_lib/standard-build.js';
@@ -493,6 +493,11 @@ function handleSystemOrderCreate(orderData, buildRecipe) {
             if (orderData.note) {
                 finalNote = orderData.note + "\n\n--------------------------------------------------\n\n" + finalNote;
             }
+            // SLIP-BLOCK: last in the note. Not when the report failed, a second build or a quantity above 1 is not in it, or the delivered note already holds a System report.
+            const systemLine = orderData.line_items.find(item => item.properties?.some(p => p.name === '_is_custom_wheel_build' && p.value === 'true'));
+            if (report.wheels && !noteHasSystemReport(orderData.note) && !(systemLine && extraBuildNotice(orderData, systemLine))) {
+                finalNote = withSlipBlock(finalNote, systemSlipBlock({ report, recipe: buildRecipe }), orderData.note);
+            }
             const noteResult = await addNoteToOrder(orderData.admin_graphql_api_id, finalNote, orderData.order_number);
             if (!noteResult.ok) report.html = addNoteFailureNotice(report.html, noteResult.reason); // the internal email says the note is missing, and why
 
@@ -721,9 +726,10 @@ async function handleOrderCreate(orderData) {
                     finalNote = orderData.note + "\n\n--------------------------------------------------\n\n" + finalNote;
                 }
                 
-                // SLIP-BLOCK: last in the note. Not for preconfigured builds, or when a second build or a quantity above 1 is not calculated: those slips print the full note, as before.
-                if (!wheelBuildLineItem.properties.some(p => p.name === '_Preconfigured_Rule') && !extraBuildNotice(orderData, wheelBuildLineItem)) {
-                    finalNote = withSlipBlock(finalNote, slipBlock({ recipe: buildRecipe, report: buildReport, studio: standardExtra && standardExtra.wheels, studioKeyed: standardKeyed }), orderData.note);
+                // SLIP-BLOCK: last in the note. Not when a second build or a quantity above 1 is not calculated: that slip prints the full note, as before.
+                if (!extraBuildNotice(orderData, wheelBuildLineItem)) {
+                    const preconfigured = ruleNameOf(wheelBuildLineItem.properties) ? wheelBuildLineItem.title : null;
+                    finalNote = withSlipBlock(finalNote, slipBlock({ recipe: buildRecipe, report: buildReport, studio: standardExtra && standardExtra.wheels, studioKeyed: standardKeyed, preconfigured }), orderData.note);
                 }
 
                 const noteResult = await addNoteToOrder(orderData.admin_graphql_api_id, finalNote, orderData.order_number);

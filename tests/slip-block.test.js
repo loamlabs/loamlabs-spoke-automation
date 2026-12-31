@@ -67,13 +67,13 @@ test('customer\'s own hub: only what the shop supplies, no lacing or lengths for
   assert.ok(block.split('REAR WHEEL')[1].includes('Spoke lengths: Left 276 mm, Right 274 mm'));
 });
 
-test('no block: preconfigured, a wheel that could not be calculated, a second wheel or quantity 2', async () => {
-  const pre = await run(preconfiguredOrder());
-  assert.equal(pre.fullNote.includes(SLIP_START), false);
+test('no block: a wheel that could not be calculated, a second wheel or quantity 2 (also preconfigured)', async () => {
   const mf = preconfiguredMetafields(); delete mf[PRE.frontRim];
   assert.equal((await run(custom(), 'orders/create', mockOf({ metafields: mf }))).fullNote.includes(SLIP_START), false);
-  const two = custom(); two.line_items[0].quantity = 2;
-  assert.equal((await run(two)).fullNote.includes(SLIP_START), false);
+  for (const order of [custom(), preconfiguredOrder()]) {
+    order.line_items[0].quantity = 2;
+    assert.equal((await run(order)).fullNote.includes(SLIP_START), false);
+  }
 });
 
 test('a delivered note that already holds a report, an old one or a marker is not given a block', async () => {
