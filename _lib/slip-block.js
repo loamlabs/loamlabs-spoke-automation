@@ -2,6 +2,7 @@
 // (and the whole note, as before, when there are no markers). The note above it is not changed: bench, cancel restock and the duplicate guard keep reading it.
 // Whenever a clean block cannot be built the answer is '' and the slip prints the full note. Never throws.
 import { freehubBodyName } from './order-lines.js';
+import { HUB_CARE_RULES, HUB_CARE_TEXTS, ruleMatchesTitle } from './hub-care-config.js';
 
 export const SLIP_START = 'CUSTOMER SLIP START';
 export const SLIP_END = 'CUSTOMER SLIP END';
@@ -101,6 +102,8 @@ export function slipBlock({ recipe, report, studio = null, studioKeyed = false, 
       }
       if (lines.length > 1) sections.push(lines.join('\n'));
     }
+    const care = careLines(parts, positions); // HUB-CARE: only under a block that has a wheel
+    if (care.length && sections.length) sections.push(care.join('\n'));
     if (pre) sections.unshift(pre);
     return wrap(sections);
   } catch (e) {
@@ -108,6 +111,11 @@ export function slipBlock({ recipe, report, studio = null, studioKeyed = false, 
     return '';
   }
 }
+
+// HUB-CARE: one line per listed hub in the build that the shop supplies
+const careLines = (parts, positions) => [...new Set(HUB_CARE_RULES
+  .filter((r) => positions.includes(r.position) && parts[`${r.position}Hub`] && !isOwn(parts[`${r.position}Hub`]) && ruleMatchesTitle(r, parts[`${r.position}Hub`].title))
+  .map((r) => HUB_CARE_TEXTS[r.textId].slipLine))];
 
 const wrap = (sections) => (sections.length ? `${SLIP_START}\nYOUR WHEEL BUILD\n\n${sections.join('\n\n')}\n${SLIP_END}` : '');
 
