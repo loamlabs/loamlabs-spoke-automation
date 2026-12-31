@@ -16,13 +16,13 @@ export const HUB_CARE_TEXTS = {
     subject: 'A quick tip for your Chris King rear hub',
     intro: [
       'Just a friendly heads-up, in case it\'s useful: Chris King asks every owner to give their rear hub a quick bearing adjustment check after the first 10 to 20 hours of riding.',
-      'The bearings wear in over that time, and the hub needs a small readjustment afterward to take out any play. It\'s quick and you only need a T10 Torx key:'
+      'The bearings wear in over that time, and the hub needs a small readjustment afterward to take out any play. It\'s quick and you only need a T10 Torx key (or a 2.5 mm hex key on some hubs):'
     ],
     steps: ['Loosen the clamp screw (counter clockwise).', 'Rotate the adjustment clamp clockwise to eliminate play.', 'Tighten the clamp screw (clockwise) to 1.1 Nm.'],
     outro: ['If anything feels off, or you\'d rather not do it yourself, just reply to this email and I\'ll help.', 'Thanks again for riding LoamLabs wheels.'],
     signature: ['Jerry', 'LoamLabs'],
     footer: 'You are getting this one-time note because your LoamLabs order included a Chris King rear hub.',
-    slipLine: 'Chris King rear hub: please re-check the bearing adjustment after your first 10 to 20 hours of riding (T10 key, 1.1 Nm).',
+    slipLine: 'Chris King rear hub: please re-check the bearing adjustment after your first 10 to 20 hours of riding (T10 or 2.5 mm hex key, 1.1 Nm).',
     linkEnv: 'HUB_CARE_LINK_CHRIS_KING_REAR'
   }
 };
