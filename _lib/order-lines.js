@@ -64,7 +64,16 @@ export function hopeDhOrder(buildRecipe) {
 const HOPE_CODE_HOLES = { RHP5: { 148: ['24', '28', '32', '36'], 150: ['32', '36'], '157SB': ['28', '32'] }, RHP5CL: { 148: ['24', '28', '32', '36'] }, RHP5CLHF: { 148: ['28'] } }; // Hook Flange (RHP5CLHF): aluminium only, Hope lists no steel one
 const STEEL_BODY = 'Shimano HG STEEL body (Hope code ends ST), not the aluminium HG body';
 
-function hopeHgOrder(buildRecipe, steel) {
+// STEEL-SWAP: the builder swaps the rear freehub body to the store product "Hope Pro5 Steel Freehub" (one cart line, no add-on line). The build's body then IS the steel one.
+const STEEL_PRODUCT_ID = '15610273857843';
+function steelSwapped(buildRecipe) {
+  const c = buildRecipe && buildRecipe.components && buildRecipe.components.rearComponentFreehub;
+  if (!c) return false;
+  return String(c.productId || '').split('/').pop() === STEEL_PRODUCT_ID || /^Hope Pro ?5 Steel Freehub$/i.test(String(c.title || '').trim());
+}
+
+function hopeHgOrder(buildRecipe, addon) {
+  const steel = addon || steelSwapped(buildRecipe);
   const hub = hopeHub(buildRecipe, 'rear');
   if (!hub || !/pro ?5\b/i.test(hub.title)) return null;
   const spacing = hub.spacing || (/\b\d+x\d+mm\b/i.exec(hub.title) || [''])[0];
@@ -202,7 +211,7 @@ export function attachOrderLines(report, buildRecipe, lineProperties, orderData)
     // HOPE-ORDER-LINES: separate keys, read by the builder email only, so the order note stays as it was
     const body = pos === 'rear' ? hopeDhOrder(buildRecipe) || hopeRs4Order(buildRecipe) || hopeHgOrder(buildRecipe, steel) : null, hope = hopeOrderLines(buildRecipe, pos, steel);
     if (body) w.inputs.hopeFreehub = body.freehub;
-    if (steel && body && body.freehub === STEEL_BODY) w.inputs.freehubBody = 'Shimano HG steel'; // the order note too (the customer chose it): plain words, no part code
+    if ((steel || (steelSwapped(buildRecipe) && !hopeDhOrder(buildRecipe))) && body && body.freehub === STEEL_BODY) w.inputs.freehubBody = 'Shimano HG steel'; // the order note too (the customer chose it): plain words, no part code
     if (hope.length) w.inputs.hopeLines = hope;
   }
   return report;
