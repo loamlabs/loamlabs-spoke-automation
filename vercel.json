@@ -1,5 +1,6 @@
 {
   "crons": [
-    { "path": "/api/bundle-stock-reconcile", "schedule": "15 7 * * *" }
+    { "path": "/api/bundle-stock-reconcile", "schedule": "15 7 * * *" },
+    { "path": "/api/hub-care-reminder", "schedule": "30 16 * * *" }
   ]
 }
