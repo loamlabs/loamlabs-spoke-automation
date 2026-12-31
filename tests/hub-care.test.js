@@ -151,3 +151,19 @@ test('the endpoint refuses without the secret and any method but GET', async () 
   assert.equal(await call('POST', 'Bearer s'), 405);
   delete process.env.CRON_SECRET;
 });
+
+test('BMX rear hub: no email and no slip line, alone or in a wheel; the other six still do; with a listed hub too, one email', async () => {
+  const BMX = 'Chris King BMX Rear Hub - 6-Bolt';
+  const OTHERS = ['R45D Rear Hub - Centerlock', 'R45 Rear Hub - 10x130mm QR', 'Boost Rear Hub - Centerlock', 'Boost Rear Hub - 6-Bolt', 'Superboost Rear Hub - Centerlock', 'Superboost Rear Hub - 6-Bolt'].map((t) => `Chris King ${t}`);
+  const none = world([order({ lineItems: { nodes: [line(BMX)] } }), order({ lineItems: { nodes: [line('LoamLabs Custom Wheel Build', build(BMX))] } })]);
+  assert.deepEqual([(await none.run()).sent, none.mail.length, none.rows.size], [[], 0, 0]);
+  const six = world(OTHERS.map((t) => order({ lineItems: { nodes: [line(t)] } })));
+  assert.equal((await six.run()).sent.length, 6);
+  const both = world([order({ lineItems: { nodes: [line(BMX), line(CK)] } })]);
+  assert.equal((await both.run()).sent.length, 1);
+  assert.equal(both.mail.length, 1);
+  const wheel = { calculationSuccessful: true, crossPattern: 2, inputs: { rim: 'Rim A' }, inventory: { left: { length: 180 }, right: { length: 182 } } };
+  const block = (hub) => slipBlock({ recipe: { ...build(hub), buildType: 'Rear' }, report: { rear: wheel } });
+  assert.equal(block(BMX).includes('bearing adjustment'), false);
+  for (const t of OTHERS) assert.ok(block(t).includes('bearing adjustment'), t);
+});

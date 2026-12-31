@@ -2,9 +2,11 @@
 //   maker     the start of the hub title in the store ("Chris King R45D Rear Hub - Centerlock")
 //   position  'rear' or 'front'
 //   models    null = every model of that maker, else a list of words one of which the title must contain (['R45', 'Boost'])
+//   excludeModels  words; a title containing one is left out
 //   delayDays days after the last shipment; an order more than LATE_DAYS past that is dropped, never sent very late
 export const HUB_CARE_RULES = [
-  { id: 'chris-king-rear', maker: 'Chris King', position: 'rear', models: null, delayDays: 28, textId: 'chris-king-rear' }
+  // BMX left out until the break-in instruction is confirmed.
+  { id: 'chris-king-rear', maker: 'Chris King', position: 'rear', models: null, excludeModels: ['BMX'], delayDays: 28, textId: 'chris-king-rear' }
 ];
 export const LATE_DAYS = 17; // 28 + 17 = day 45 is the last day an email still goes out
 
@@ -30,5 +32,6 @@ export function ruleMatchesTitle(rule, title) {
   const t = String(title || '').trim();
   if (!t.toLowerCase().startsWith(rule.maker.toLowerCase() + ' ')) return false;
   if (!new RegExp(`\\b${rule.position} hub( - |$)`, 'i').test(t)) return false;
+  if ((rule.excludeModels || []).some((m) => t.toLowerCase().includes(String(m).toLowerCase()))) return false;
   return !rule.models || rule.models.some((m) => t.toLowerCase().includes(String(m).toLowerCase()));
 }
