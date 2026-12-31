@@ -44,7 +44,7 @@ test('hub bought alone, custom wheel and preconfigured wheelset each get one ema
   assert.equal(m.report.subject, 'A quick tip for your Chris King rear hub');
   assert.equal(m.from, 'LoamLabs <info@loamlabsusa.com>');
   assert.equal(m.to, 'rider@example.com');
-  assert.ok(m.report.html.includes('Hi Sam,') && m.report.html.includes('1.1 Nm') && !/chrisking|discount|free|<a /i.test(m.report.html));
+  assert.ok(m.report.html.includes('Hi Sam,') && m.report.html.includes('1.1 Nm') && m.report.html.includes('a T10 Torx key (or a 2.5 mm hex key on some hubs):') && !/chrisking|discount|free|<a /i.test(m.report.html));
   assert.ok(w.mail[2].report.html.includes('Hi there,'));
   assert.ok(buildEmail(HUB_CARE_RULES[0], 'Sam', { HUB_CARE_LINK_CHRIS_KING_REAR: 'https://example.com/how' }).html.includes('href="https://example.com/how"'));
 });
@@ -136,7 +136,7 @@ test('a second maker is one line in the list', () => {
 test('slip block: the care line is last for a Chris King rear hub, custom and preconfigured, not for front only or own hub', () => {
   const wheel = { calculationSuccessful: true, crossPattern: 2, inputs: { rim: 'Rim A' }, inventory: { left: { length: 280 }, right: { length: 282 } } };
   const block = (recipe, pre) => slipBlock({ recipe: { buildType: 'Wheel Set', ...recipe }, report: { front: wheel, rear: wheel }, preconfigured: pre });
-  const LINE = 'Chris King rear hub: please re-check the bearing adjustment after your first 10 to 20 hours of riding (T10 key, 1.1 Nm).';
+  const LINE = 'Chris King rear hub: please re-check the bearing adjustment after your first 10 to 20 hours of riding (T10 or 2.5 mm hex key, 1.1 Nm).';
   for (const pre of [null, 'Some Wheelset']) assert.ok(block(build(), pre).endsWith(`\n\n${LINE}\nCUSTOMER SLIP END`));
   assert.equal(block(build('DT Swiss 350 Rear Hub')).includes(LINE), false);
   assert.equal(block(build(CK, { buildType: 'Front' })).includes(LINE), false);
@@ -150,4 +150,20 @@ test('the endpoint refuses without the secret and any method but GET', async () 
   assert.equal(await call('GET', 'Bearer no'), 401);
   assert.equal(await call('POST', 'Bearer s'), 405);
   delete process.env.CRON_SECRET;
+});
+
+test('BMX rear hub: no email and no slip line, alone or in a wheel; the other six still do; with a listed hub too, one email', async () => {
+  const BMX = 'Chris King BMX Rear Hub - 6-Bolt';
+  const OTHERS = ['R45D Rear Hub - Centerlock', 'R45 Rear Hub - 10x130mm QR', 'Boost Rear Hub - Centerlock', 'Boost Rear Hub - 6-Bolt', 'Superboost Rear Hub - Centerlock', 'Superboost Rear Hub - 6-Bolt'].map((t) => `Chris King ${t}`);
+  const none = world([order({ lineItems: { nodes: [line(BMX)] } }), order({ lineItems: { nodes: [line('LoamLabs Custom Wheel Build', build(BMX))] } })]);
+  assert.deepEqual([(await none.run()).sent, none.mail.length, none.rows.size], [[], 0, 0]);
+  const six = world(OTHERS.map((t) => order({ lineItems: { nodes: [line(t)] } })));
+  assert.equal((await six.run()).sent.length, 6);
+  const both = world([order({ lineItems: { nodes: [line(BMX), line(CK)] } })]);
+  assert.equal((await both.run()).sent.length, 1);
+  assert.equal(both.mail.length, 1);
+  const wheel = { calculationSuccessful: true, crossPattern: 2, inputs: { rim: 'Rim A' }, inventory: { left: { length: 180 }, right: { length: 182 } } };
+  const block = (hub) => slipBlock({ recipe: { ...build(hub), buildType: 'Rear' }, report: { rear: wheel } });
+  assert.equal(block(BMX).includes('bearing adjustment'), false);
+  for (const t of OTHERS) assert.ok(block(t).includes('bearing adjustment'), t);
 });
