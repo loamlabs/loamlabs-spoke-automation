@@ -21,6 +21,7 @@ import { benchGrantsWanted, benchPlusLines, benchPlusEmailed, benchPlusWasEmaile
 import { buildSystemReport, buildFailureEmail, addNoteFailureNotice, sendSystemEmail, buildCustomerEmail, sendCustomerEmailIfEnabled } from '../_lib/system-report.js';
 import { shopifyTimeoutMs, resendTimeoutMs, timeoutSignal, withTimeout } from '../_lib/http-timeout.js';
 import { waitUntil } from '@vercel/functions';
+import { slipBlock, withSlipBlock } from '../_lib/slip-block.js'; // SLIP-BLOCK: the short customer block for the packing slip
 import { claimSystemOrder, releaseSystemOrder, noteShowsProcessed, STANDARD_REPORT_MARKER } from '../_lib/system-dedupe.js';
 // STANDARD-STUDIO: Standard orders that carry the standardStudio key get color images, a painted-spoke list and the customer email as ADDITIONS.
 // Orders without the key take today's path unchanged.
@@ -720,6 +721,11 @@ async function handleOrderCreate(orderData) {
                     finalNote = orderData.note + "\n\n--------------------------------------------------\n\n" + finalNote;
                 }
                 
+                // SLIP-BLOCK: last in the note. Not for preconfigured builds, or when a second build or a quantity above 1 is not calculated: those slips print the full note, as before.
+                if (!wheelBuildLineItem.properties.some(p => p.name === '_Preconfigured_Rule') && !extraBuildNotice(orderData, wheelBuildLineItem)) {
+                    finalNote = withSlipBlock(finalNote, slipBlock({ recipe: buildRecipe, report: buildReport, studio: standardExtra && standardExtra.wheels, studioKeyed: standardKeyed }), orderData.note);
+                }
+
                 const noteResult = await addNoteToOrder(orderData.admin_graphql_api_id, finalNote, orderData.order_number);
                 // -------------------------------
                 const emailed = await sendEmailReport(buildReport, orderData, buildRecipe, standardExtra, { noteFailure: noteResult.ok ? null : noteResult.reason });

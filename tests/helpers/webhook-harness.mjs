@@ -161,8 +161,10 @@ export async function runWebhook(indexPath, topic, orderData, opts = {}) {
     const sdkEmails = globalThis.__harness.sdkEmails.slice();
     return {
       status: res.statusCode, body: res.body, replyMs, doneMs, atReply, background: opts.background !== false,
-      note: mock.calls.notes.length ? mock.calls.notes[mock.calls.notes.length - 1].note : null,
-      notes: mock.calls.notes.map((n) => n.note),
+      // SLIP-BLOCK: note / notes are the report text without the customer slip block at its end; fullNote is the note exactly as written
+      note: mock.calls.notes.length ? withoutSlip(mock.calls.notes[mock.calls.notes.length - 1].note) : null,
+      fullNote: mock.calls.notes.length ? mock.calls.notes[mock.calls.notes.length - 1].note : null,
+      notes: mock.calls.notes.map((n) => withoutSlip(n.note)),
       inventoryAdjustments: mock.calls.inventoryAdjustments, tagAdds: mock.calls.tagAdds, records: mock.calls.records, stockReads: mock.calls.stockReads,
       variantQueries: mock.calls.variantQueries,
       metafieldQueries: mock.calls.metafieldQueries,
@@ -177,3 +179,5 @@ export async function runWebhook(indexPath, topic, orderData, opts = {}) {
     Object.assign(console, realLog);
   }
 }
+
+const withoutSlip = (note) => (typeof note === 'string' ? note.replace(/\n\nCUSTOMER SLIP START\n[\s\S]*?\nCUSTOMER SLIP END/g, '') : note);
