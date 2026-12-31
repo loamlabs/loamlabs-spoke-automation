@@ -1201,11 +1201,16 @@ export function formatNote(report) {
     note += "--------------------------------------------------\n";
     note += "FINAL SPOKE SUMMARY:\n";
     
+    // SUMMARY-CROSSES: each side says its crossing pattern, in the wheel header's words ("2-Cross"; radial is "0-Cross"). A report with no cross value prints none.
+    const sideCross = (wheel, side) => {
+        const c = wheel.crossPattern && typeof wheel.crossPattern === 'object' ? wheel.crossPattern[side] : wheel.crossPattern;
+        return c === undefined || c === null ? '' : ` (${c}-Cross)`;
+    };
     const addSummaryLine = (wheel, position) => {
         if (wheel && wheel.calculationSuccessful) {
             const left = wheel.inventory.left;
             const right = wheel.inventory.right;
-            return `${position.toUpperCase()}:  L: ${left.quantity}x${left.length}mm${notDeductedFlag(left)}  |  R: ${right.quantity}x${right.length}mm${notDeductedFlag(right)}\n`;
+            return `${position.toUpperCase()}:  L: ${left.quantity}x${left.length}mm${sideCross(wheel, 'left')}${notDeductedFlag(left)}  |  R: ${right.quantity}x${right.length}mm${sideCross(wheel, 'right')}${notDeductedFlag(right)}\n`;
         }
         return "";
     };
