@@ -256,9 +256,57 @@ function allBlocks(note) {
 const sectionsOf = (blockText) => blockText.slice(BLOCK_START.length, -BLOCK_END.length).trim().split(/\n\n(?=(?:FRONT|REAR) WHEEL\n)/).filter(Boolean);
 const wheelOfSection = (t) => (/^(FRONT|REAR) WHEEL\n/.exec(t) || [])[1];
 
+/* ---------------------------------------------------------------- FINAL SPOKE SUMMARY */
+
+const HEADING = 'FINAL SPOKE SUMMARY:';
+const RULE = '-'.repeat(50);
+const TITLE = 'AUTOMATED SPOKE CALCULATION & INVENTORY'; // first line of a normal order note (formatNote, api/index.js)
+
+// FINAL-SUMMARY: one line per wheel in the lengths block, in formatNote's words: "REAR:  L: 16x270mm (3-Cross)  |  R: 16x272mm (3-Cross)". The lengths are copied from the
+// block as written (never rounded again); the quantity is spokes per side (spoke count / 2), left out when the count is unknown or odd.
+function summaryLine(section) {
+  const wheel = wheelOfSection(section);
+  const side = (label) => (new RegExp(`^[ \\t]*${label}:[ \\t]*(\\d+(?:\\.\\d+)?) ?mm`, 'm').exec(section) || [])[1];
+  const left = side('Left'), right = side('Right');
+  if (!wheel || !left || !right) return null;
+  const count = Number((/^[ \t]*Spoke count:[ \t]*(\d+)[ \t]*$/m.exec(section) || [])[1]);
+  const each = count > 0 && count % 2 === 0 ? `${count / 2}x` : '';
+  const same = /^\((\d+)-Cross\):/m.exec(section), two = /^\(L:(\d+|\?)-Cross, R:(\d+|\?)-Cross\):/m.exec(section);
+  const cross = (v) => (v && v !== '?' ? ` (${v}-Cross)` : '');
+  return { wheel, line: `${wheel}:  L: ${each}${left}mm${cross(same ? same[1] : two && two[1])}  |  R: ${each}${right}mm${cross(same ? same[1] : two && two[2])}` };
+}
+
+/** The note with the summary lines of the block's wheels added or replaced. Other summary lines and the rest of the note are kept. */
+export function withSummary(note) {
+  const found = allBlocks(note).flatMap(([a, b]) => sectionsOf(note.slice(a, b))).map(summaryLine).filter(Boolean);
+  if (!found.length) return note;
+  const lines = note.split('\n');
+  let at = lines.findIndex((l) => l.trim() === HEADING);
+  if (at < 0) { // an older note: the section goes where formatNote puts it, under the title (or at the top when there is no report)
+    const title = lines.findIndex((l) => l.trim() === TITLE);
+    if (title < 0) return `${[RULE, HEADING, ...found.map((f) => f.line), RULE].join('\n')}\n\n${note}`;
+    const ruled = /^-{5,}$/.test((lines[title + 1] || '').trim());
+    const after = title + (ruled ? 2 : 1);
+    lines.splice(after, 0, ...(ruled ? [] : [RULE]), HEADING, RULE);
+    at = lines.indexOf(HEADING, after);
+  }
+  let end = at + 1;
+  while (end < lines.length && lines[end].trim() && !/^-{5,}/.test(lines[end])) end++;
+  const body = lines.slice(at + 1, end);
+  for (const { wheel, line } of found) { // found is FRONT before REAR
+    const old = body.findIndex((l) => l.startsWith(`${wheel}:`));
+    if (old >= 0) body[old] = line;
+    else if (wheel === 'FRONT') body.unshift(line);
+    else body.splice(body.findIndex((l) => l.startsWith('FRONT:')) + 1, 0, line);
+  }
+  lines.splice(at + 1, end - at - 1, ...body);
+  return lines.join('\n');
+}
+
 /**
  * The proposed note: the stale "CALC FAILED ... customer is supplying their own" lines of the FILLED wheels removed, and one lengths block
- * (added at the end, or replacing the one that is there; a wheel that is only in the old block is kept). Nothing else changes.
+ * (added at the end, or replacing the one that is there; a wheel that is only in the old block is kept), and the FINAL SPOKE SUMMARY lines of the block's
+ * wheels. Nothing else changes.
  */
 export function proposeNote(note, build) {
   const block = lengthBlock(build), filled = wheelsOfBuild(build);
@@ -278,7 +326,7 @@ export function proposeNote(note, build) {
   for (let i = old.length - 1; i > 0; i--) text = text.slice(0, old[i][0]).replace(/\n+$/, '') + text.slice(old[i][1]); // never two blocks
   if (old.length) text = text.slice(0, old[0][0]) + added + text.slice(old[0][1]);
   else text = text ? `${text.replace(/\n+$/, '')}\n\n${added}` : added;
-  return { proposed: text, added, removed, replacedBlock: old.length > 0 };
+  return { proposed: withSummary(text), added, removed, replacedBlock: old.length > 0 };
 }
 
 const slipOf = (note) => { const t = lf(note), a = t.indexOf(SLIP_START), b = t.indexOf(SLIP_END); return a >= 0 && b > a ? t.slice(a, b + SLIP_END.length) : ''; };
@@ -360,6 +408,7 @@ export async function writeNote(orderId, build, deps = {}) {
   if (!data.order) throw new OwnOrdersError(404, 'ORDER_NOT_FOUND', 'No such order.');
   if (data.order.cancelledAt) throw new OwnOrdersError(409, 'ORDER_CANCELLED', 'The order is cancelled; nothing was written.');
   const merged = mergeNote(data.order.note, text);
+  merged.note = withSummary(lf(merged.note));
   if (merged.note.length > MAX_NOTE) throw new OwnOrdersError(409, 'NOTE_TOO_LONG', 'The order note would be longer than Shopify allows; nothing was written.');
   const store = noteBackups(deps);
   let backup = null;
