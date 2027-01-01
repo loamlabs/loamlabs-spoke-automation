@@ -58,12 +58,12 @@ test('list: own hub and own rim only; not spokes only, System, regular, cancelle
   assert.equal(/email|phone|address[0-9]|city|zip|customer/i.test(s.calls[0].query), false); assert.equal(s.writes().length, 0);
 });
 
-test('preview: single wheel and wheelset text; writes nothing and reads nothing', async () => {
+test('preview: single wheel and wheelset text; writes nothing', async () => {
   const one = await call({ action: 'preview', orderId: '1482', build: SINGLE });
   assert.equal(one.body.text, `${BLOCK_START}\nREAR WHEEL\n(3-Cross):\n  Rim: Rim A 29\n  Hub: My Hub\n  Spokes: Sapim CX-Ray\n  Spoke count: 28\n  Tension: L 85 kgf, R 120 kgf\n  --- Calculated Lengths ---\n  Left:  292 mm (Geo: 292.4 mm)\n  Right: 290 mm (Geo: 290.1 mm)\n${BLOCK_END}`);
   const two = await call({ action: 'preview', orderId: '1482', build: BOTH });
   assert.ok(two.body.text.indexOf('FRONT WHEEL') < two.body.text.indexOf('REAR WHEEL')); assert.ok(two.body.text.includes('(L:3-Cross, R:2-Cross):'));
-  assert.equal(one.s.calls.length + two.s.calls.length, 0);
+  assert.equal(one.s.writes().length + two.s.writes().length, 0); assert.equal(one.body.noteError, 'ORDER_NOT_FOUND');
 });
 
 test('bad input is refused with 400 and nothing is sent to Shopify', async () => {

@@ -1,8 +1,12 @@
 // _lib/own-orders.js
 // OWN-ORDERS: the private API behind the ops dashboard tab "Own-component orders" (api/own-orders.js). Lists open orders where the CUSTOMER SENDS a hub or rim, turns a Bench
-// spoke_result object into the plain-text length block, and writes that block into ONE order note (only when Jerry presses the button; nothing here runs by itself).
+// spoke_result object into the plain-text length block, previews the new order note, and writes ONE order note (only when Jerry presses the button; nothing here runs by itself).
+// NOTE-PREVIEW: preview -> note (with the text Jerry approved) -> restore. The note before every write is kept (_lib/note-backups.js).
 // Customer data: only the first and last name on the shipping or billing address are requested (the token has no read_customers, so the customer field is refused); e-mail addresses and phone numbers are blanked out of any free text that is returned. Nothing is logged but codes.
+import { createHash } from 'node:crypto';
 import { timeoutSignal, shopifyTimeoutMs } from './http-timeout.js';
+import { noteBackups } from './note-backups.js';
+import { SLIP_START, SLIP_END } from './slip-block.js';
 import { findSystemBuildRecipe } from './system-build.js';
 
 export const BLOCK_START = '--- Own-component spoke lengths ---';
@@ -215,6 +219,141 @@ export function orderGid(v) {
   return `gid://shopify/Order/${m[1]}`;
 }
 
+/* ---------------------------------------------------------------- note preview, approved write, undo */
+
+const lf = (note) => String(note || '').replace(/\r\n?/g, '\n');
+// what "the note changed meanwhile" compares: line endings and trailing space do not count
+export const noteVersion = (note) => createHash('sha256').update(lf(note).trimEnd()).digest('hex').slice(0, 16);
+
+const PRIVATE = [['email', /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/g], ['phone', /(?<![\d.])(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?![\d.])/g]];
+/** e-mail addresses and phone numbers become numbered tags, so the note can be shown and edited without sending them out */
+export function hidePrivate(note) {
+  const values = new Map();
+  let text = String(note || '');
+  for (const [kind, re] of PRIVATE) {
+    let n = 0;
+    text = text.replace(re, (v) => { const tag = `[${kind} hidden #${++n}]`; values.set(tag, v); return tag; });
+  }
+  return { text, values };
+}
+/** the tags of the CURRENT note put back into an edited text (a tag Jerry deleted stays deleted) */
+export const showPrivate = (text, values) => String(text).replace(/\[(?:email|phone) hidden #\d+\]/g, (tag) => (values.has(tag) ? values.get(tag) : tag));
+
+const wheelsOfBuild = (build) => (build.wheel === 'Both' ? ['Front', 'Rear'] : [build.wheel || build.position]);
+
+function allBlocks(note) {
+  const out = [];
+  let from = 0;
+  for (;;) {
+    const start = note.indexOf(BLOCK_START, from);
+    const end = start < 0 ? -1 : note.indexOf(BLOCK_END, start);
+    if (end < 0) return out;
+    const real = note.lastIndexOf(BLOCK_START, end); // a marker typed by hand without an end is not a block
+    out.push([real, end + BLOCK_END.length]);
+    from = end + BLOCK_END.length;
+  }
+}
+const sectionsOf = (blockText) => blockText.slice(BLOCK_START.length, -BLOCK_END.length).trim().split(/\n\n(?=(?:FRONT|REAR) WHEEL\n)/).filter(Boolean);
+const wheelOfSection = (t) => (/^(FRONT|REAR) WHEEL\n/.exec(t) || [])[1];
+
+/**
+ * The proposed note: the stale "CALC FAILED ... customer is supplying their own" lines of the FILLED wheels removed, and one lengths block
+ * (added at the end, or replacing the one that is there; a wheel that is only in the old block is kept). Nothing else changes.
+ */
+export function proposeNote(note, build) {
+  const block = lengthBlock(build), filled = wheelsOfBuild(build);
+  let text = lf(note);
+  const removed = [];
+  for (const wheel of filled) {
+    const stale = new RegExp(`(^|\\n)${wheel.toUpperCase()} WHEEL:\\nCALC FAILED - Skipping calculation: Customer is supplying their own ${wheel.toLowerCase()} (?:hub|rim)\\.[ \\t]*(?=\\n|$)\\n?`, 'g');
+    text = text.replace(stale, (found, lead) => { removed.push({ wheel, text: found.trim() }); return lead; });
+  }
+  if (removed.length) text = text.replace(/\n{3,}(?=-{10,}|SPOKE COLORS:|WARNINGS:)/g, '\n\n');
+
+  const old = allBlocks(text);
+  const sections = new Map();
+  for (const [a, b] of old) for (const t of sectionsOf(text.slice(a, b))) if (wheelOfSection(t)) sections.set(wheelOfSection(t), t);
+  for (const t of sectionsOf(block)) sections.set(wheelOfSection(t), t);
+  const added = [BLOCK_START, ['FRONT', 'REAR'].map((w) => sections.get(w)).filter(Boolean).join('\n\n'), BLOCK_END].join('\n');
+  for (let i = old.length - 1; i > 0; i--) text = text.slice(0, old[i][0]).replace(/\n+$/, '') + text.slice(old[i][1]); // never two blocks
+  if (old.length) text = text.slice(0, old[0][0]) + added + text.slice(old[0][1]);
+  else text = text ? `${text.replace(/\n+$/, '')}\n\n${added}` : added;
+  return { proposed: text, added, removed, replacedBlock: old.length > 0 };
+}
+
+const slipOf = (note) => { const t = lf(note), a = t.indexOf(SLIP_START), b = t.indexOf(SLIP_END); return a >= 0 && b > a ? t.slice(a, b + SLIP_END.length) : ''; };
+
+async function readOrder(id, deps) {
+  const data = await gql(ORDER_QUERY, { id }, deps);
+  if (!data.order) throw new OwnOrdersError(404, 'ORDER_NOT_FOUND', 'No such order.');
+  return data.order;
+}
+async function putNote(id, note, deps) {
+  const out = await gql(NOTE_MUTATION, { input: { id, note } }, deps);
+  if (!out.orderUpdate || (out.orderUpdate.userErrors || []).length) throw new Error('Shopify refused the note');
+}
+const refuseCancelled = (order) => { if (order.cancelledAt) throw new OwnOrdersError(409, 'ORDER_CANCELLED', 'The order is cancelled; nothing was written.'); };
+const refuseTooLong = (note) => { if (note.length > MAX_NOTE) throw new OwnOrdersError(409, 'NOTE_TOO_LONG', 'The order note would be longer than Shopify allows; nothing was written.'); };
+function changed(current) {
+  const e = new OwnOrdersError(409, 'NOTE_CHANGED', 'The order note changed since it was previewed; nothing was written. Preview it again.');
+  e.extra = { current: hidePrivate(current).text, version: noteVersion(current) };
+  return e;
+}
+const noBackup = () => new OwnOrdersError(503, 'BACKUP_NOT_AVAILABLE', 'The note could not be backed up, so nothing was written. Check the Supabase table order_note_backups.');
+const digits = (gid) => gid.split('/').pop();
+
+/** What the note is now and what it would become. Writes nothing. `text` is the lengths block alone (the old answer). */
+export async function previewNote(orderId, build, deps = {}) {
+  const id = orderGid(orderId), text = lengthBlock(build);
+  let order;
+  try { order = await readOrder(id, deps); }
+  catch (e) { return { text, noteError: e instanceof OwnOrdersError ? e.code : 'SHOPIFY_ERROR' }; }
+  const current = order.note || '';
+  const hidden = hidePrivate(current);
+  const p = proposeNote(hidden.text, build);
+  const length = showPrivate(p.proposed, hidden.values).length;
+  return { text, original: hidden.text, proposed: p.proposed, added: p.added, removed: p.removed, replacedBlock: p.replacedBlock, version: noteVersion(current), length, tooLong: length > MAX_NOTE, cancelled: !!order.cancelledAt };
+}
+
+/** Writes the note text Jerry approved or edited. Refused when the note is not the one that was previewed, or when it cannot be backed up first. */
+export async function writeApprovedNote(orderId, { note, version }, deps = {}) {
+  const id = orderGid(orderId);
+  if (typeof note !== 'string') bad('note must be text.');
+  if (typeof version !== 'string' || !version) bad('version from the preview is needed.');
+  const order = await readOrder(id, deps);
+  refuseCancelled(order);
+  const current = order.note || '';
+  if (noteVersion(current) !== version) throw changed(current);
+  const next = showPrivate(note, hidePrivate(current).values);
+  refuseTooLong(next);
+  const store = noteBackups(deps);
+  if (!store) throw noBackup();
+  let backup;
+  try { backup = await store.save(digits(id), current, next); } catch (e) { console.error(`own-orders: note backup failed: ${e && e.message}`); throw noBackup(); }
+  await putNote(id, next, deps);
+  try { await store.applied(backup); } catch (e) { console.error(`own-orders: note backup not marked: ${e && e.message}`); }
+  const slipChanged = slipOf(current) !== slipOf(next);
+  return { written: true, backedUp: true, slipChanged, ...(slipChanged ? { warning: 'The customer slip block (what prints on the packing slip) was changed.' } : {}), version: noteVersion(next) };
+}
+
+/** Puts back the note as it was before the last write from this page. One step only. */
+export async function restoreNote(orderId, deps = {}) {
+  const id = orderGid(orderId);
+  const store = noteBackups(deps);
+  if (!store) throw new OwnOrdersError(503, 'BACKUP_NOT_AVAILABLE', 'Note backups are not set up; nothing was written.');
+  const order = await readOrder(id, deps);
+  refuseCancelled(order);
+  const current = order.note || '', now = noteVersion(current);
+  // a row whose write never reached Shopify is passed over
+  const row = (await store.latest(digits(id))).find((r) => r.applied || noteVersion(r.note_written) === now);
+  if (!row || row.restored_at) throw new OwnOrdersError(409, 'NOTHING_TO_UNDO', 'There is no saved earlier note to put back for this order.');
+  if (noteVersion(row.note_written) !== now) throw changed(current);
+  await putNote(id, row.note_before, deps);
+  try { await store.restored(row.id); } catch (e) { console.error(`own-orders: note backup not marked: ${e && e.message}`); }
+  return { restored: true, note: hidePrivate(row.note_before).text, version: noteVersion(row.note_before), savedAt: row.created_at };
+}
+
+/* the old call (build only): unchanged behavior, now with a backup when one can be made */
 export async function writeNote(orderId, build, deps = {}) {
   const id = orderGid(orderId), text = lengthBlock(build);
   const data = await gql(ORDER_QUERY, { id }, deps);
@@ -222,7 +361,10 @@ export async function writeNote(orderId, build, deps = {}) {
   if (data.order.cancelledAt) throw new OwnOrdersError(409, 'ORDER_CANCELLED', 'The order is cancelled; nothing was written.');
   const merged = mergeNote(data.order.note, text);
   if (merged.note.length > MAX_NOTE) throw new OwnOrdersError(409, 'NOTE_TOO_LONG', 'The order note would be longer than Shopify allows; nothing was written.');
-  const out = await gql(NOTE_MUTATION, { input: { id, note: merged.note } }, deps);
-  if (!out.orderUpdate || (out.orderUpdate.userErrors || []).length) throw new Error('Shopify refused the note');
-  return { replaced: merged.replaced, text };
+  const store = noteBackups(deps);
+  let backup = null;
+  if (store) { try { backup = await store.save(digits(id), data.order.note || '', merged.note); } catch (e) { console.warn(`own-orders: note backup failed: ${e && e.message}`); } }
+  await putNote(id, merged.note, deps);
+  if (backup !== null) { try { await store.applied(backup); } catch (e) { console.warn(`own-orders: note backup not marked: ${e && e.message}`); } }
+  return { replaced: merged.replaced, text, backedUp: backup !== null };
 }
