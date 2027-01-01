@@ -1,11 +1,11 @@
 // File: /api/own-orders.js
 // OWN-ORDERS: private API for the ops dashboard (server to server, no CORS).  POST, header x-own-orders-secret: <OWN_ORDERS_SECRET>
-//   { "action": "list" }                               -> { ok, orders: [...] }
+//   { "action": "list" }                               -> { ok, orders: [...], summary }
 //   { "action": "preview", "orderId", "build" }        -> { ok, text }               (writes nothing)
 //   { "action": "note",    "orderId", "build" }        -> { ok, replaced, text }     (writes the order note)
 // Errors { ok: false, error, message? }: 503 NOT_CONFIGURED, 401 UNAUTHORIZED, 405, 413 TOO_LARGE, 429 RATE_LIMITED, 400 BAD_REQUEST, 404, 409, 502 SHOPIFY_ERROR.
 import { secretMatches } from '../_lib/order-sheet-api.js';
-import { OwnOrdersError, listOwnOrders, lengthBlock, orderGid, writeNote } from '../_lib/own-orders.js';
+import { OwnOrdersError, listOwnOrdersWithSummary, lengthBlock, orderGid, writeNote } from '../_lib/own-orders.js';
 
 export const config = { maxDuration: 30 };
 export const SECRET_HEADER = 'x-own-orders-secret';
@@ -31,7 +31,7 @@ export function makeHandler(deps = {}) {
       if (size >= MAX_BODY) return send(413, { ok: false, error: 'TOO_LARGE' });
       if (typeof body === 'string') body = JSON.parse(body);
       action = body && ['list', 'preview', 'note'].includes(body.action) ? body.action : 'unknown';
-      if (action === 'list') return send(200, { ok: true, orders: await listOwnOrders(deps) });
+      if (action === 'list') return send(200, { ok: true, ...(await listOwnOrdersWithSummary(deps)) });
       if (action === 'preview') { orderGid(body.orderId); return send(200, { ok: true, text: lengthBlock(body.build) }); }
       if (action === 'note') return send(200, { ok: true, ...(await writeNote(body.orderId, body.build, deps)) });
       return send(400, { ok: false, error: 'BAD_REQUEST', message: 'action must be list, preview or note.' });

@@ -18,7 +18,11 @@ const bad = (message) => { throw new OwnOrdersError(400, 'BAD_REQUEST', message)
 
 /* ---------------------------------------------------------------- Shopify */
 
-export const LIST_QUERY = `query ownOrders($after: String) { orders(first: ${PAGE}, after: $after, sortKey: CREATED_AT, reverse: true, query: "status:open (financial_status:paid OR financial_status:partially_refunded)") { pageInfo { hasNextPage endCursor } nodes { legacyResourceId name createdAt cancelledAt note displayFinancialStatus displayFulfillmentStatus shippingAddress { firstName lastName } billingAddress { firstName lastName } lineItems(first: 60) { nodes { title customAttributes { key value } } } } } }`;
+export const LIST_QUERY = `query ownOrders($after: String) { orders(first: ${PAGE}, after: $after, sortKey: CREATED_AT, reverse: true, query: "status:open (financial_status:paid OR financial_status:partially_refunded OR financial_status:authorized)") { pageInfo { hasNextPage endCursor } nodes { legacyResourceId name createdAt cancelledAt note displayFinancialStatus displayFulfillmentStatus shippingAddress { firstName lastName } billingAddress { firstName lastName } lineItems(first: 60) { nodes { title customAttributes { key value } } } } } }`;
+// Only for the summary: how many open orders the search above left out (not paid or authorized). Asked separately so a failure never breaks the list.
+export const OPEN_COUNT_QUERY = `query ownOrdersOpenCount { ordersCount(query: "status:open") { count } }`;
+// PENDING, VOIDED, REFUNDED and EXPIRED orders are never listed. AUTHORIZED = payment held on the card, not captured yet.
+const LISTED_FINANCIAL = ['PAID', 'PARTIALLY_REFUNDED', 'AUTHORIZED'];
 export const ORDER_QUERY = `query ownOrder($id: ID!) { order(id: $id) { id name cancelledAt note } }`;
 export const NOTE_MUTATION = `mutation orderUpdate($input: OrderInput!) { orderUpdate(input: $input) { order { id } userErrors { field message } } }`;
 
@@ -67,25 +71,63 @@ export function ownPartsOfLines(lineItems) {
   return [...found.values()];
 }
 
-export async function listOwnOrders(deps = {}) {
+// why an order with no customer-supplied hub or rim was left out: its build data could not be read, it is an I9 System build, or it simply has no such part
+function noPartReason(lineItems) {
+  let system = false;
+  for (const li of lineItems || []) {
+    const raw = prop(li, '_build');
+    if (raw === undefined || raw === null || raw === '') continue;
+    try { JSON.parse(raw); } catch { return 'buildUnreadable'; }
+    if (findSystemBuildRecipe({ line_items: [{ ...li, properties: (li.customAttributes || []).map((a) => ({ name: a.key, value: a.value })) }] })) system = true;
+  }
+  return system ? 'systemBuild' : 'noCustomerPart';
+}
+
+/** The list plus a summary that explains it (counts only: never a name, an address or an order number). */
+export async function listOwnOrdersWithSummary(deps = {}) {
   const orders = [];
-  let after = null;
+  const skipped = { notPaidOrAuthorized: 0, cancelled: 0, fulfilled: 0, systemBuild: 0, noCustomerPart: 0, buildUnreadable: 0, overListLimit: 0 };
+  let fetched = 0, more = false, after = null;
   for (let page = 0; page < MAX_PAGES && orders.length < MAX_ORDERS; page++) {
     const data = await gql(LIST_QUERY, { after }, deps);
     for (const o of data.orders.nodes) {
-      if (!o || o.cancelledAt || o.displayFulfillmentStatus === 'FULFILLED' || !['PAID', 'PARTIALLY_REFUNDED'].includes(o.displayFinancialStatus)) continue;
+      if (!o) continue;
+      fetched++;
+      if (o.cancelledAt) { skipped.cancelled++; continue; }
+      if (o.displayFulfillmentStatus === 'FULFILLED') { skipped.fulfilled++; continue; }
+      if (!LISTED_FINANCIAL.includes(o.displayFinancialStatus)) { skipped.notPaidOrAuthorized++; continue; }
       const parts = ownPartsOfLines(o.lineItems.nodes);
-      if (!parts.length || orders.length >= MAX_ORDERS) continue;
+      if (!parts.length) { skipped[noPartReason(o.lineItems.nodes)]++; continue; }
+      if (orders.length >= MAX_ORDERS) { skipped.overListLimit++; continue; }
       orders.push({
         id: String(o.legacyResourceId), name: o.name, createdAt: o.createdAt,
         customerName: redact(nameOf(o)),
-        parts, note: redact(o.note), hasLengthBlock: !!findBlock(String(o.note || ''))
+        parts, note: redact(o.note), hasLengthBlock: !!findBlock(String(o.note || '')),
+        financialStatus: String(o.displayFinancialStatus).toLowerCase()
       });
     }
-    if (!data.orders.pageInfo.hasNextPage) break;
+    more = data.orders.pageInfo.hasNextPage;
+    if (!more) break;
     after = data.orders.pageInfo.endCursor;
   }
-  return orders;
+  // open orders the search left out. Unknown (null) when the count fails or the list stopped early.
+  let leftOut = null;
+  if (!more) {
+    try {
+      const n = (await gql(OPEN_COUNT_QUERY, {}, deps)).ordersCount.count;
+      if (Number.isInteger(n)) leftOut = Math.max(0, n - fetched);
+    } catch (e) { console.error(`own-orders: open order count failed: ${e && e.message}`); }
+  }
+  const summary = {
+    ordersLookedAt: fetched + (leftOut || 0), listed: orders.length,
+    skipped: { ...skipped, notPaidOrAuthorized: leftOut === null ? null : skipped.notPaidOrAuthorized + leftOut },
+    complete: !more
+  };
+  return { orders, summary };
+}
+
+export async function listOwnOrders(deps = {}) {
+  return (await listOwnOrdersWithSummary(deps)).orders;
 }
 
 /* ---------------------------------------------------------------- the text block (input: the Bench spoke_result data object) */

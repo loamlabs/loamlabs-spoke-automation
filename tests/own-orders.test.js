@@ -16,11 +16,12 @@ const order = (n, build, extra = {}) => ({ legacyResourceId: String(n), name: `#
   shippingAddress: { firstName: 'Sam', lastName: 'Rider' }, billingAddress: { firstName: 'Pat', lastName: 'Payer' }, lineItems: { nodes: [line('Custom Wheel Build', { _is_custom_wheel_build: 'true', _build: JSON.stringify(build) })] }, ...extra });
 const ownHub = (b) => { b.components.rearHub = part('Your Own Hub', 'Your Own Component'); };
 
-function shop({ orders = [], one = null } = {}) {
+function shop({ orders = [], one = null, openCount = orders.length } = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     const { query, variables } = JSON.parse(init.body); calls.push({ query, variables });
-    const data = query.startsWith('query ownOrders') ? { orders: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: orders } }
+    if (query.startsWith('query ownOrdersOpenCount') && openCount === 'fail') return { ok: false, status: 500, json: async () => ({}) };
+    const data = query.startsWith('query ownOrdersOpenCount') ? { ordersCount: { count: openCount } } : query.startsWith('query ownOrders(') ? { orders: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: orders } }
       : query.startsWith('query ownOrder(') ? { order: one } : { orderUpdate: { order: { id: 'x' }, userErrors: [] } };
     return { ok: true, status: 200, json: async () => ({ data }) };
   };
@@ -107,4 +108,40 @@ test('customer name: shipping name, else billing name (no shipping address, or a
   const s = shop({ orders: [order(1, recipe(ownHub)), order(2, recipe(ownHub), { shippingAddress: null }), order(3, recipe(ownHub), { shippingAddress: { firstName: '', lastName: null } })] });
   const r = await call({ action: 'list' }, { s });
   assert.deepEqual(r.body.orders.map((o) => o.customerName), ['Sam Rider', 'Pat Payer', 'Pat Payer']);
+});
+
+const names = (r) => r.body.orders.map((o) => o.name);
+test('authorized orders are listed with financialStatus; pending, voided, refunded, expired and fulfilled authorized orders are not', async () => {
+  const s = shop({ orders: [
+    order(1, recipe(ownHub), { displayFinancialStatus: 'AUTHORIZED' }), order(2, recipe(ownHub)), order(3, recipe(ownHub), { displayFinancialStatus: 'PARTIALLY_REFUNDED' }),
+    order(4, recipe(ownHub), { displayFinancialStatus: 'PENDING' }), order(5, recipe(ownHub), { displayFinancialStatus: 'VOIDED' }), order(6, recipe(ownHub), { displayFinancialStatus: 'REFUNDED' }),
+    order(7, recipe(ownHub), { displayFinancialStatus: 'EXPIRED' }), order(8, recipe(ownHub), { displayFinancialStatus: 'AUTHORIZED', displayFulfillmentStatus: 'FULFILLED' })
+  ] });
+  const r = await call({ action: 'list' }, { s });
+  assert.deepEqual(names(r), ['#1', '#2', '#3']);
+  assert.deepEqual(r.body.orders.map((o) => o.financialStatus), ['authorized', 'paid', 'partially_refunded']);
+  assert.ok(s.calls[0].query.includes('financial_status:authorized'));
+  assert.equal(/financial_status:pending/.test(s.calls[0].query), false);
+});
+
+test('summary: every open order is counted once with its reason, and holds no names or order numbers', async () => {
+  const sys = JSON.parse(loadSample('system', 'hydra2-wheelset-32f-32r').line_items.flatMap((l) => l.properties || []).find((p) => p.name === '_build').value);
+  sys.components.frontRim.supplied = true;
+  const broken = { nodes: [line('Custom Wheel Build', { _build: '{not json' })] };
+  const s = shop({ openCount: 12, orders: [
+    order(1, recipe(ownHub), { displayFinancialStatus: 'AUTHORIZED' }), order(2, sys), order(3, recipe()), order(4, recipe(ownHub), { lineItems: broken }),
+    order(5, recipe(ownHub), { cancelledAt: '2026-12-02T00:00:00Z' }), order(6, recipe(ownHub), { displayFulfillmentStatus: 'FULFILLED' }), order(7, recipe(ownHub), { displayFinancialStatus: 'PENDING' })
+  ] });
+  const r = await call({ action: 'list' }, { s });
+  assert.deepEqual(r.body.summary, { ordersLookedAt: 12, listed: 1, complete: true,
+    skipped: { notPaidOrAuthorized: 6, cancelled: 1, fulfilled: 1, systemBuild: 1, noCustomerPart: 1, buildUnreadable: 1, overListLimit: 0 } });
+  const { skipped } = r.body.summary;
+  assert.equal(r.body.summary.listed + Object.values(skipped).reduce((a, b) => a + b, 0), r.body.summary.ordersLookedAt);
+  assert.equal(/Sam|Rider|Pat|#/.test(JSON.stringify(r.body.summary)), false);
+});
+
+test('a failed open-order count never breaks the list: the count is null', async () => {
+  const r = await call({ action: 'list' }, { s: shop({ openCount: 'fail', orders: [order(1, recipe(ownHub))] }) });
+  assert.equal(r.code, 200); assert.deepEqual(names(r), ['#1']);
+  assert.equal(r.body.summary.skipped.notPaidOrAuthorized, null); assert.equal(r.body.summary.ordersLookedAt, 1);
 });
