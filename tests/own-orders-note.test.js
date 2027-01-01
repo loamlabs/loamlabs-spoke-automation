@@ -43,7 +43,7 @@ test('preview removes the stale line of the filled wheel, adds one block, keeps 
   const w = world(NOTE);
   const p = await w.call({ action: 'preview', build: REAR });
   assert.equal(p.original, NOTE);
-  assert.equal(p.proposed, `${NOTE.replace(`${stale('REAR')}\n`, '').replace(/\n\n\n(?=-{10})/, '\n\n').replace(head, `${head}REAR:  L: 16x270mm (3-Cross)  |  R: 16x272mm (3-Cross)\n`)}\n\n${lengthBlock(REAR)}`);
+  assert.equal(p.proposed, `${NOTE.replace(`${stale('REAR')}\n`, '').replace(/\n\n\n(?=-{10})/, '\n\n').replace(/(-{10,})\n\n-{10,}\n(?=SPOKE COLORS:)/, '$1\n').replace(head, `${head}REAR:  L: 16x270mm (3-Cross)  |  R: 16x272mm (3-Cross)\n`)}\n\n${lengthBlock(REAR)}`);
   assert.deepEqual(p.removed, [{ wheel: 'Rear', text: stale('REAR').trim() }]);
   assert.equal(p.added, lengthBlock(REAR));
   assert.ok(p.proposed.includes(SLIP) && p.proposed.includes('SPOKE COLORS:'));
@@ -182,4 +182,14 @@ test('summary: unknown or odd spoke count leaves the quantity out; two cross pat
 
 test('summary lines are never read as deducted stock by the cancel restock', () => {
   assert.equal(/(Left|Right):\s*(\d+)\s*x\s*(\d+)mm\s*\(Adjusted\)/.test(proposeNote(NOTE, BOTH).proposed), false);
+});
+
+test('summary: one rule before SPOKE COLORS once the failed line is gone, also on a note saved with two', () => {
+  const rule = '-'.repeat(50);
+  const wanted = `FINAL SPOKE SUMMARY:\n${REAR_LINE}\n${rule}\nSPOKE COLORS:`;
+  const once = proposeNote(NOTE, REAR).proposed;
+  assert.ok(once.includes(wanted));
+  const doubled = once.replace(`${rule}\nSPOKE COLORS:`, `${rule}\n\n${rule}\nSPOKE COLORS:`);
+  assert.equal(proposeNote(doubled, REAR).proposed, once);
+  assert.ok(proposeNote(TWO, REAR).proposed.includes(FRONT_DONE)); // a wheel section between the rules keeps both
 });
