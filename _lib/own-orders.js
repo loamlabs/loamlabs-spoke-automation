@@ -300,6 +300,11 @@ export function withSummary(note) {
     else body.splice(body.findIndex((l) => l.startsWith('FRONT:')) + 1, 0, line);
   }
   lines.splice(at + 1, end - at - 1, ...body);
+  // SUMMARY-ONE-RULE: once the stale CALC FAILED lines are gone, the summary's closing rule is followed by a blank line and a second rule. Keep one.
+  const close = at + 1 + body.length;
+  let next = close + 1;
+  while (next < lines.length && !lines[next].trim()) next++;
+  if (/^-{5,}/.test(lines[close] || '') && /^-{5,}\s*$/.test(lines[next] || '')) lines.splice(close + 1, next - close);
   return lines.join('\n');
 }
 
