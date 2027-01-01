@@ -43,7 +43,7 @@ test('preview removes the stale line of the filled wheel, adds one block, keeps 
   const w = world(NOTE);
   const p = await w.call({ action: 'preview', build: REAR });
   assert.equal(p.original, NOTE);
-  assert.equal(p.proposed, `${NOTE.replace(`${stale('REAR')}\n`, '').replace(/\n\n\n(?=-{10})/, '\n\n')}\n\n${lengthBlock(REAR)}`);
+  assert.equal(p.proposed, `${NOTE.replace(`${stale('REAR')}\n`, '').replace(/\n\n\n(?=-{10})/, '\n\n').replace(head, `${head}REAR:  L: 16x270mm (3-Cross)  |  R: 16x272mm (3-Cross)\n`)}\n\n${lengthBlock(REAR)}`);
   assert.deepEqual(p.removed, [{ wheel: 'Rear', text: stale('REAR').trim() }]);
   assert.equal(p.added, lengthBlock(REAR));
   assert.ok(p.proposed.includes(SLIP) && p.proposed.includes('SPOKE COLORS:'));
@@ -122,7 +122,64 @@ test('no backup, no write; too long, cancelled and missing version are refused',
 test('the old call (build only) still works and is backed up when it can be', async () => {
   const w = world(NOTE);
   const r = await w.call({ action: 'note', build: REAR });
-  assert.equal(r.replaced, false); assert.equal(r.backedUp, true); assert.equal(w.note, `${NOTE}\n\n${lengthBlock(REAR)}`);
+  assert.equal(r.replaced, false); assert.equal(r.backedUp, true); assert.equal(w.note, `${NOTE.replace(head, `${head}REAR:  L: 16x270mm (3-Cross)  |  R: 16x272mm (3-Cross)\n`)}\n\n${lengthBlock(REAR)}`);
   const down = world(NOTE, { down: true });
   assert.equal((await down.call({ action: 'note', build: REAR })).backedUp, false); assert.equal(down.writes.length, 1);
+});
+
+/* FINAL-SUMMARY */
+const REAR_LINE = 'REAR:  L: 16x270mm (3-Cross)  |  R: 16x272mm (3-Cross)';
+const FRONT_LINE = 'FRONT:  L: 16x288mm (3-Cross)  |  R: 16x289mm (3-Cross)';
+const summaryOf = (note) => note.split('FINAL SPOKE SUMMARY:\n')[1].split('\n-----')[0];
+const BOTH = { wheel: 'Both', front: { ...W, leftMm: 288, rightMm: 289 }, rear: W };
+
+test('summary: rear only, front only, both (FRONT first)', () => {
+  assert.equal(summaryOf(proposeNote(NOTE, REAR).proposed), REAR_LINE);
+  assert.equal(summaryOf(proposeNote(NOTE, FRONT).proposed), FRONT_LINE);
+  assert.equal(summaryOf(proposeNote(NOTE, BOTH).proposed), `${FRONT_LINE}\n${REAR_LINE}`);
+});
+
+test('summary: the other wheel of a normal calculation is kept, order stays FRONT then REAR', () => {
+  assert.equal(summaryOf(proposeNote(TWO, REAR).proposed), `FRONT:  L: 16x290mm\n${REAR_LINE}`);
+  const rearDone = NOTE.replace('FINAL SPOKE SUMMARY:\n', 'FINAL SPOKE SUMMARY:\nREAR:  L: 14x260mm  |  R: 14x262mm\n');
+  assert.equal(summaryOf(proposeNote(rearDone, FRONT).proposed), `${FRONT_LINE}\nREAR:  L: 14x260mm  |  R: 14x262mm`);
+});
+
+test('summary: a second save replaces the lines; Undo brings the note back exactly', async () => {
+  const w = world(NOTE);
+  const p = await w.call({ action: 'preview', build: REAR });
+  await w.call({ action: 'note', note: p.proposed, version: p.version });
+  assert.equal(summaryOf(w.note), REAR_LINE);
+  const first = w.note;
+  const q = await w.call({ action: 'preview', build: { ...REAR, leftMm: 274 } });
+  await w.call({ action: 'note', note: q.proposed, version: q.version });
+  assert.equal(summaryOf(w.note), REAR_LINE.replace('16x270mm', '16x274mm'));
+  assert.equal(count(w.note, 'REAR:  L:'), 1); assert.equal(count(w.note, 'FINAL SPOKE SUMMARY:'), 1);
+  await w.call({ action: 'restore' });
+  assert.equal(w.note, first);
+});
+
+test('summary: a note saved before this change (block there, summary empty) is filled on the next save', () => {
+  const before = `${NOTE}\n\n${lengthBlock(REAR)}`;
+  assert.equal(summaryOf(proposeNote(before, REAR).proposed), REAR_LINE);
+});
+
+test('summary: an old note without the section gets it in the normal place, nothing deleted', () => {
+  const titled = 'AUTOMATED SPOKE CALCULATION & INVENTORY\n--------------------------------------------------\n\nREAR WHEEL:\nkeep me';
+  const a = proposeNote(titled, REAR).proposed;
+  assert.ok(a.startsWith(`AUTOMATED SPOKE CALCULATION & INVENTORY\n--------------------------------------------------\nFINAL SPOKE SUMMARY:\n${REAR_LINE}\n--------------------------------------------------\n\nREAR WHEEL:\nkeep me`));
+  const plain = proposeNote('customer text', REAR).proposed;
+  assert.equal(plain, `--------------------------------------------------\nFINAL SPOKE SUMMARY:\n${REAR_LINE}\n--------------------------------------------------\n\ncustomer text\n\n${lengthBlock(REAR)}`);
+  assert.equal(proposeNote(plain, REAR).proposed, plain);
+});
+
+test('summary: unknown or odd spoke count leaves the quantity out; two cross patterns; lengths copied as shown', () => {
+  const { spokeCount, ...noCount } = REAR;
+  assert.equal(summaryOf(proposeNote(NOTE, noCount).proposed), 'REAR:  L: 270mm (3-Cross)  |  R: 272mm (3-Cross)');
+  const mixed = { ...REAR, spokeCount: 24, crossL: 0, crossR: 2, leftMm: 270.5 };
+  assert.equal(summaryOf(proposeNote(NOTE, mixed).proposed), 'REAR:  L: 12x270.5mm (0-Cross)  |  R: 12x272mm (2-Cross)');
+});
+
+test('summary lines are never read as deducted stock by the cancel restock', () => {
+  assert.equal(/(Left|Right):\s*(\d+)\s*x\s*(\d+)mm\s*\(Adjusted\)/.test(proposeNote(NOTE, BOTH).proposed), false);
 });

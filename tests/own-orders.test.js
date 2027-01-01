@@ -83,9 +83,10 @@ test('note: append keeps the old text; a second write replaces only the block; f
   const first = await call({ action: 'note', orderId: '1482', build: SINGLE }, { s: shop({ one: { id: 'g', note: old, cancelledAt: null } }) });
   assert.equal(first.body.replaced, false);
   const written = first.s.writes()[0].variables.input;
-  assert.equal(written.id, 'gid://shopify/Order/1482'); assert.equal(written.note, `${old}\n\n${first.body.text}`);
+  const section = (left) => `${'-'.repeat(50)}\nFINAL SPOKE SUMMARY:\nREAR:  L: 14x${left}mm (3-Cross)  |  R: 14x290mm (3-Cross)\n${'-'.repeat(50)}`; // an older note gets the summary at the top
+  assert.equal(written.id, 'gid://shopify/Order/1482'); assert.equal(written.note, `${section(292)}\n\n${old}\n\n${first.body.text}`);
   const again = await call({ action: 'note', orderId: '1482', build: { ...SINGLE, leftMm: 294 } }, { s: shop({ one: { id: 'g', note: `${written.note}\nafter`, cancelledAt: null } }) });
-  assert.equal(again.body.replaced, true); assert.equal(again.s.writes()[0].variables.input.note, `${old}\n\n${again.body.text}\nafter`);
+  assert.equal(again.body.replaced, true); assert.equal(again.s.writes()[0].variables.input.note, `${section(294)}\n\n${old}\n\n${again.body.text}\nafter`);
   assert.equal(mergeNote(`${BLOCK_START} typed by hand`, 'B').note, `${BLOCK_START} typed by hand\n\nB`);
   for (const [one, code] of [[{ id: 'g', note: '', cancelledAt: '2026-12-01' }, 409], [null, 404], [{ id: 'g', note: 'x'.repeat(4990), cancelledAt: null }, 409]]) {
     const r = await call({ action: 'note', orderId: '1', build: SINGLE }, { s: shop({ one }) });
